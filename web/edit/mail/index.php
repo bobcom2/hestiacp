@@ -176,6 +176,94 @@ if (!empty($_GET["domain"]) && !empty($_GET["account"])) {
 	} else {
 		$v_autoreply_message = "";
 	}
+
+	// Whose mailbox it is: the name it has in the organisation's contact list, and whether it is listed
+	$v_name = "";
+	$v_listed = "yes";
+	$v_from_name = "no";
+	exec(
+		HESTIA_CMD .
+			"v-list-mail-account-name " .
+			$user .
+			" " .
+			quoteshellarg($v_domain) .
+			" " .
+			quoteshellarg($v_account) .
+			" json",
+		$output,
+		$return_var,
+	);
+	if ($return_var == 0) {
+		$named = json_decode(implode("", $output), true) ?: [];
+		$v_name = (string) ($named["NAME"] ?? "");
+		$v_listed = ($named["LISTED"] ?? "yes") == "no" ? "no" : "yes";
+		$v_from_name = ($named["FROM"] ?? "no") == "yes" ? "yes" : "no";
+	}
+	unset($output);
+
+	// Shared with: the other accounts of the domain, and what each may do with this mailbox
+	$v_shares = [];
+	$v_share_accounts = [];
+	exec(
+		HESTIA_CMD .
+			"v-list-mail-account-shares " .
+			$user .
+			" " .
+			quoteshellarg($v_domain) .
+			" " .
+			quoteshellarg($v_account) .
+			" json",
+		$output,
+		$return_var,
+	);
+	if ($return_var == 0) {
+		foreach (json_decode(implode("", $output), true) ?: [] as $share_address => $share) {
+			$v_shares[explode("@", $share_address)[0]] = $share;
+		}
+	}
+	unset($output);
+	exec(
+		HESTIA_CMD . "v-list-mail-accounts " . $user . " " . quoteshellarg($v_domain) . " json",
+		$output,
+		$return_var,
+	);
+	if ($return_var == 0) {
+		$v_share_accounts = array_map("strval", array_keys(json_decode(implode("", $output), true) ?: []));
+		sort($v_share_accounts);
+	}
+	unset($output);
+
+	// Shared folders: the folders of this mailbox, and those given to another account by themselves
+	$v_share_folders = [];
+	$v_folder_shares = [];
+	$read_folder_shares = function () use ($user, $v_domain, $v_account, &$v_share_folders, &$v_folder_shares) {
+		exec(
+			HESTIA_CMD .
+				"v-list-mail-account-folder-shares " .
+				$user .
+				" " .
+				quoteshellarg($v_domain) .
+				" " .
+				quoteshellarg($v_account) .
+				" json",
+			$output,
+			$return_var,
+		);
+		if ($return_var != 0) {
+			return;
+		}
+		$listed = json_decode(implode("", $output), true) ?: [];
+		$v_share_folders = array_map("strval", $listed["FOLDERS"] ?? []);
+		$v_folder_shares = [];
+		foreach ($listed["SHARES"] ?? [] as $share) {
+			$v_folder_shares[] = [
+				"FOLDER" => (string) $share["FOLDER"],
+				"ACCOUNT" => explode("@", (string) $share["DELEGATE"])[0],
+				"LEVEL" => (string) $share["LEVEL"],
+			];
+		}
+	};
+	$read_folder_shares();
 }
 
 // Check POST request for mail domain
@@ -1222,6 +1310,173 @@ if (
 			unset($output);
 			$v_autoreply = "yes";
 			$v_autoreply_message = $_POST["v_autoreply_message"];
+		}
+	}
+
+	// Change whose mailbox it is
+	if (isset($_POST["v_name_present"]) && empty($_SESSION["error_msg"])) {
+		$new_name = trim((string) ($_POST["v_name"] ?? ""));
+		$new_listed = empty($_POST["v_listed"]) ? "no" : "yes";
+		$new_from_name = empty($_POST["v_from_name"]) || $new_name === "" ? "no" : "yes";
+		if ($new_name !== $v_name || $new_listed !== $v_listed || $new_from_name !== $v_from_name) {
+			exec(
+				HESTIA_CMD .
+					"v-change-mail-account-name " .
+					$v_username .
+					" " .
+					quoteshellarg($v_domain) .
+					" " .
+					quoteshellarg($v_account) .
+					" " .
+					quoteshellarg($new_name) .
+					" " .
+					$new_listed .
+					" " .
+					$new_from_name,
+				$output,
+				$return_var,
+			);
+			check_return_code($return_var, $output);
+			unset($output);
+			if ($return_var == 0) {
+				$v_listed = $new_listed;
+				$v_from_name = $new_from_name;
+			}
+			$v_name = $new_name;
+		}
+	}
+
+	// Change who the mailbox is shared with
+	if (isset($_POST["v_share_present"]) && empty($_SESSION["error_msg"])) {
+		$share_levels = is_array($_POST["v_share_level"] ?? null) ? $_POST["v_share_level"] : [];
+		$share_send = is_array($_POST["v_share_send"] ?? null) ? $_POST["v_share_send"] : [];
+		foreach ($v_share_accounts as $share_account) {
+			if ($share_account == $v_account || !empty($_SESSION["error_msg"])) {
+				continue;
+			}
+			$share_level = $share_levels[$share_account] ?? "none";
+			if (!in_array($share_level, ["read", "manage"], true)) {
+				$share_level = "none";
+			}
+			$share_access = [];
+			if ($share_level != "none") {
+				$share_access[] = $share_level;
+			}
+			if (!empty($share_send[$share_account])) {
+				$share_access[] = "send";
+			}
+			$share_access = implode(",", $share_access);
+			if ($share_access == ($v_shares[$share_account]["ACCESS"] ?? "")) {
+				continue;
+			}
+			exec(
+				HESTIA_CMD .
+					($share_access == "" ? "v-delete-mail-account-share " : "v-add-mail-account-share ") .
+					$v_username .
+					" " .
+					quoteshellarg($v_domain) .
+					" " .
+					quoteshellarg($v_account) .
+					" " .
+					quoteshellarg($share_account) .
+					($share_access == "" ? "" : " " . quoteshellarg($share_access)),
+				$output,
+				$return_var,
+			);
+			check_return_code($return_var, $output);
+			unset($output);
+			if ($return_var == 0) {
+				if ($share_access == "") {
+					unset($v_shares[$share_account]);
+				} else {
+					$v_shares[$share_account] = [
+						"LEVEL" => $share_level,
+						"SEND" => empty($share_send[$share_account]) ? "no" : "yes",
+						"ACCESS" => $share_access,
+					];
+				}
+			}
+		}
+	}
+
+	// Change which folders are shared by themselves
+	if (isset($_POST["v_fshare_present"]) && isset($read_folder_shares) && empty($_SESSION["error_msg"])) {
+		$fshare_levels = is_array($_POST["v_fshare_level"] ?? null) ? $_POST["v_fshare_level"] : [];
+		$fshare_changes = [];
+		foreach ($v_folder_shares as $share) {
+			$fshare_level = $fshare_levels[md5($share["FOLDER"] . "\n" . $share["ACCOUNT"])] ?? $share["LEVEL"];
+			if (in_array($fshare_level, ["none", "read", "manage"], true) && $fshare_level != $share["LEVEL"]) {
+				$fshare_changes[] = [$share["FOLDER"], $share["ACCOUNT"], $fshare_level];
+			}
+		}
+		$fshare_folder = (string) ($_POST["v_fshare_new_folder"] ?? "");
+		$fshare_account = (string) ($_POST["v_fshare_new_account"] ?? "");
+		// A new folder, made on the server; shared at once when an account was picked for it
+		$fshare_created = trim((string) ($_POST["v_fshare_create"] ?? ""));
+		if ($fshare_created !== "") {
+			exec(
+				HESTIA_CMD .
+					"v-add-mail-account-folder " .
+					$v_username .
+					" " .
+					quoteshellarg($v_domain) .
+					" " .
+					quoteshellarg($v_account) .
+					" " .
+					quoteshellarg($fshare_created),
+				$output,
+				$return_var,
+			);
+			check_return_code($return_var, $output);
+			unset($output);
+			if ($return_var == 0) {
+				$read_folder_shares();
+				if ($fshare_folder === "") {
+					$fshare_folder = $fshare_created;
+				}
+				$fshare_created = "";
+			}
+		}
+		if (
+			$fshare_folder !== "" &&
+			$fshare_account !== "" &&
+			$fshare_account != $v_account &&
+			in_array($fshare_folder, $v_share_folders, true) &&
+			in_array($fshare_account, $v_share_accounts, true)
+		) {
+			$fshare_changes[] = [
+				$fshare_folder,
+				$fshare_account,
+				($_POST["v_fshare_new_level"] ?? "") == "manage" ? "manage" : "read",
+			];
+		}
+		foreach ($fshare_changes as $fshare_change) {
+			if (!empty($_SESSION["error_msg"])) {
+				break;
+			}
+			exec(
+				HESTIA_CMD .
+					($fshare_change[2] == "none"
+						? "v-delete-mail-account-folder-share "
+						: "v-add-mail-account-folder-share ") .
+					$v_username .
+					" " .
+					quoteshellarg($v_domain) .
+					" " .
+					quoteshellarg($v_account) .
+					" " .
+					quoteshellarg($fshare_change[0]) .
+					" " .
+					quoteshellarg($fshare_change[1]) .
+					($fshare_change[2] == "none" ? "" : " " . $fshare_change[2]),
+				$output,
+				$return_var,
+			);
+			check_return_code($return_var, $output);
+			unset($output);
+		}
+		if (!empty($fshare_changes)) {
+			$read_folder_shares();
 		}
 	}
 

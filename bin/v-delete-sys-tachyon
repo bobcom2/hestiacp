@@ -1,0 +1,79 @@
+#!/bin/bash
+# info: Delete Tachyon webmail client
+# options: None
+#
+# example: v-delete-sys-tachyon
+#
+# This function removes the Tachyon webmail client. Mail domains that use it
+# are switched to the remaining default webmail client first.
+
+#----------------------------------------------------------#
+#                Variables & Functions                     #
+#----------------------------------------------------------#
+
+# Includes
+# shellcheck source=/etc/hestiacp/hestia.conf
+source /etc/hestiacp/hestia.conf
+# shellcheck source=/usr/local/hestia/func/main.sh
+source $HESTIA/func/main.sh
+# load config file
+source_conf "$HESTIA/conf/hestia.conf"
+
+# Folder paths
+TC_INSTALL_DIR="/var/lib/tachyon"
+
+#----------------------------------------------------------#
+#                    Verifications                         #
+#----------------------------------------------------------#
+
+if [ "x$(id -u)" != 'x0' ]; then
+	echo "ERROR: v-delete-sys-tachyon can only be executed by the root user"
+	exit 10
+fi
+
+if [ -z "$HESTIA" ]; then
+	HESTIA="/usr/local/hestia"
+fi
+
+if [ ! -f "$TC_INSTALL_DIR/index.php" ]; then
+	echo "Error: Tachyon is not installed"
+	exit 2
+fi
+version=$(ls -1 "$TC_INSTALL_DIR/tachyon/v" 2> /dev/null | sort -V | tail -n1)
+
+# Perform verification if read-only mode is enabled
+check_hestia_demo_mode
+
+#----------------------------------------------------------#
+#                       Action                             #
+#----------------------------------------------------------#
+
+# Remove tachyon from the webmail list and make sure no stray commas remain
+remaining=$(echo "$WEBMAIL_SYSTEM" | tr ',' '\n' | grep -vx 'tachyon' | paste -sd ',')
+$BIN/v-change-sys-config-value 'WEBMAIL_SYSTEM' "$remaining"
+
+# Move mail domains still using tachyon to the default client (or disable webmail)
+fallback=$(echo "$remaining" | cut -d , -f 1)
+for user in $($BIN/v-list-users plain | cut -f1); do
+	conf="$HESTIA/data/users/$user/mail.conf"
+	[ -f "$conf" ] || continue
+	for domain in $(grep "WEBMAIL='tachyon'" "$conf" | sed -n "s/^DOMAIN='\([^']*\)'.*/\1/p"); do
+		if [ -n "$fallback" ]; then
+			$BIN/v-add-mail-domain-webmail "$user" "$domain" "$fallback" 'no' 'yes'
+		else
+			$BIN/v-delete-mail-domain-webmail "$user" "$domain" 'no' 'yes'
+		fi
+	done
+done
+$BIN/v-restart-web 'yes'
+$BIN/v-restart-proxy 'yes'
+
+rm -rf "$TC_INSTALL_DIR"
+rm -f ~/.tachyon
+
+#----------------------------------------------------------#
+#                       Hestia                             #
+#----------------------------------------------------------#
+
+$BIN/v-log-action "system" "Info" "Plugins" "Tachyon removed (Version: $version)."
+log_event "$OK" "$ARGUMENTS"

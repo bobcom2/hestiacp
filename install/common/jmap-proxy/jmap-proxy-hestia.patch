@@ -1,0 +1,668 @@
+diff -ruN '--exclude=.git' '--exclude=.idea' '--exclude=.vscode' up/jmap/account/__init__.py live/jmap/account/__init__.py
+--- up/jmap/account/__init__.py	2026-11-29 14:00:59.093996600 -0500
++++ live/jmap/account/__init__.py	2026-11-29 00:19:21.000000000 -0500
+@@ -1,20 +1,19 @@
+ from .personal import PersonalAccount
+ from .imap import ImapAccount
+ from .smtp import SmtpAccountMixin
+-from .storage import ProxyBlobMixin
++from .storage import FileBlobMixin
+ 
+ 
+-class UserAccount(ImapAccount, ProxyBlobMixin, SmtpAccountMixin, PersonalAccount):
++class UserAccount(ImapAccount, FileBlobMixin, SmtpAccountMixin, PersonalAccount):
+     def __init__(self,
+                  username, password,
+-                 imap_host='localhost', imap_port=143,
+-                 storage_path='http://localhost:8888/',
+-                 smtp_host='localhost', smtp_port=25,
++                 imap_host='127.0.0.1', imap_port=143,
++                 storage_path=None,
++                 smtp_host='127.0.0.1', smtp_port=587,
+                  loop=None,
+                  ):
+         ImapAccount.__init__(self, username, password, imap_host, imap_port, loop)
+-        # FileBlobMixin.__init__(self, storage_path)
+-        ProxyBlobMixin.__init__(self, storage_path)
++        FileBlobMixin.__init__(self, storage_path)
+         SmtpAccountMixin.__init__(self, username, password, smtp_host, smtp_port, email=username)
+ 
+     async def ainit(self):
+@@ -22,10 +21,10 @@
+ 
+     async def upload(self, stream, type=None):
+         # Overrides ImapAccount.upload
+-        return await ProxyBlobMixin.upload(self, stream, type)
++        return await FileBlobMixin.upload(self, stream, type)
+ 
+     async def download(self, blobId: str):
+         try:
+-            return await ProxyBlobMixin.download(self, blobId)
++            return await FileBlobMixin.download(self, blobId)
+         except Exception:
+             return await ImapAccount.download(self, blobId)
+diff -ruN '--exclude=.git' '--exclude=.idea' '--exclude=.vscode' up/jmap/account/imap/account.py live/jmap/account/imap/account.py
+--- up/jmap/account/imap/account.py	2026-11-29 14:00:59.094996900 -0500
++++ live/jmap/account/imap/account.py	2026-11-29 13:53:29.000000000 -0500
+@@ -1,3 +1,4 @@
++import hashlib
+ import asyncio
+ import itertools
+ from datetime import datetime
+@@ -9,10 +10,14 @@
+ from jmap.parse import asAddresses, asDate, asGroupedAddresses, asMessageIds, asRaw, asText, asURLs, htmltotext
+ from .aioimaplib import IMAP4, parse_list_status, parse_esearch, parse_status, parse_fetch, iter_messageset, \
+     encode_messageset, parse_thread, unquoted, quoted, parse_metadata
+-from .email import ImapEmail, EmailState, keyword2flag
++from .email import ImapEmail, EmailState, keyword2flag, guid_from_id
+ from .mailbox import ImapMailbox
+ 
+ 
++class LoginFailed(Exception):
++    """The IMAP server refused the username or password."""
++
++
+ class ImapAccount:
+     """JMAP user Account using IMAP as backend"""
+ 
+@@ -34,7 +39,8 @@
+                 ]
+             }
+         }
+-        self.id = username
++        # A valid JMAP Id (RFC 8620 §1.2): not the address itself, which has '@' and '.'
++        self.id = 'a' + hashlib.sha256(username.lower().encode()).hexdigest()[:24]
+         self.name = username
+         self.username = username
+         self.password = password
+@@ -52,7 +58,12 @@
+     async def ainit(self):
+         """Asynchronously connects to imap class"""
+         await self.imap.wait_hello_from_server()
+-        await self.imap.login(self.username, self.password)
++        response = await self.imap.login(self.username, self.password)
++        if response.result != 'OK':
++            text = ' '.join(str(line) for line in response.lines)
++            if 'UNAVAILABLE' in text or 'SERVERBUG' in text:
++                raise Exception(f'IMAP login unavailable: {text[:200]}')
++            raise LoginFailed()
+         await self.imap.enable("UTF8=ACCEPT")
+         await self.imap.enable("QRESYNC")
+         await self.sync_mailboxes({'imapname'})
+@@ -298,6 +309,8 @@
+ 
+         search_criteria = self.as_imap_search(filter)
+         sort_criteria = as_imap_sort(sort)
++        if not search_criteria:
++            search_criteria = b"ALL"
+         if collapseThreads:
+             ok, lines = await self.imap.uid_thread('REFS', search_criteria.decode())
+             threads = parse_thread(lines[:1])
+@@ -404,6 +417,9 @@
+ 
+             # Fill most of msg properties except header:*
+             data = {prop: msg[prop] for prop in fill_props}
++            if 'mailboxIds' in data:
++                # Id[Boolean] on the wire (RFC 8621 §4.1.1); kept as a list inside the proxy
++                data['mailboxIds'] = {mid: True for mid in data['mailboxIds']}
+             data['id'] = msg['id']
+             if 'textBody' in msg and 'htmlBody' not in msg and not msg['textBody']:
+                 data['textBody'] = htmltotext(msg['htmlBody'])
+@@ -652,13 +668,13 @@
+             # threads = parse_thread(lines)
+             # await self.fill_emails(['blobId'], [t[0] for t in threads])
+             ids = [self.format_email_id(uid) for uid in iter_messageset(uidset)]
+-            await self.fill_emails(['blobId'], ids)
++            await self.fill_emails(['threadId'], ids)
+             for id in ids:
+                 try:
+                     msg = self.emails[id]
+                 except KeyError:
+                     continue
+-                lst.append({'id': msg['blobId'], 'emailIds': [id]})
++                lst.append({'id': msg['threadId'], 'emailIds': [id]})
+ 
+         return {
+             'accountId': self.id,
+@@ -683,7 +699,11 @@
+         }
+ 
+     async def download(self, blobId):
+-        search = self.as_imap_search({'blobId': blobId[1:]})
++        try:
++            guid = guid_from_id(blobId)
++        except ValueError:
++            raise errors.notFound(f"Blob {blobId} not found")
++        search = self.as_imap_search({'blobId': guid})
+         ok, lines = await self.imap.uid_search(search.decode(), ret='ALL')
+         uidset = parse_esearch(lines).get('ALL', '')
+         for uid in iter_messageset(uidset):
+@@ -692,7 +712,7 @@
+                 return data['BODY[]']
+         raise errors.notFound(f"Blob {blobId} not found")
+ 
+-    async def email_import(self, ifInState=None, emails=()):
++    async def email_import(self, idmap, ifInState=None, emails=()):
+         oldState = await self.thread_state()
+         if ifInState and ifInState != oldState:
+             raise errors.stateMismatch({'newState': oldState})
+@@ -711,17 +731,22 @@
+                 elif len(mailboxIds) > 1:
+                     raise errors.invalidArguments('Max 1 mailboxIds allowed')
+                 try:
+-                    imapname = self.mailboxes[mailboxIds[0]]['imapname']
++                    mailbox_id = idmap_first(mailboxIds)
++                    imapname = self.mailboxes[mailbox_id]['imapname']
+                 except KeyError:
+-                    raise errors.notFound(f"mailboxId {mailboxIds[0]} not found")
+-                flags = "(%s)" % (' '.join(keyword2flag(kw) for kw in email['keywords']))
++                    raise errors.notFound(f"mailboxId {mailbox_id} not found")
++                flags = "(%s)" % (' '.join(keyword2flag(kw) for kw in (email.get('keywords') or {})))
+                 date = email.get('receivedAt', datetime.now())
+                 uid, guid = await self._imap_append(body, imapname, flags, date)
+-                created[id] = self.format_email_id(uid)
++                email_id = self.format_email_id(uid)
++                guid_hex = str(guid).encode().hex()
++                created[id] = {'id': email_id, 'blobId': 'G' + guid_hex,
++                               'threadId': 'T' + guid_hex, 'size': len(body)}
++                idmap.set(id, email_id)
+             except errors.JmapError as e:
+                 notCreated[id] = e.to_dict()
+             except Exception as e:
+-                notCreated[id] = errors.serverPartialFail(str(e))
++                notCreated[id] = errors.serverPartialFail(str(e)).to_dict(); __import__("logging").exception("Email/import failed")
+ 
+         return {
+             'accountId': self.id,
+@@ -801,15 +826,12 @@
+             if not msg:
+                 msg = ImapEmail(id=id)
+                 self.emails[id] = msg
+-            if 'mailboxIds' in properties:
+-                try:
+-                    imapname = unquoted(data['X-MAILBOX'])
+-                except KeyError:
+-                    # don't know why sometimes Dovecot returns additional
+-                    # FETCH with duplicate UID with only MODSEQ
+-                    if msg['mailboxIds']:
+-                        continue
+-                msg['mailboxIds'] = [self.byimapname[imapname]['id']]
++            if 'X-MAILBOX' in data:
++                msg['mailboxIds'] = [self.byimapname[unquoted(data['X-MAILBOX'])]['id']]
++            elif set(data) <= {'UID', 'MODSEQ'}:
++                # Dovecot sometimes sends an extra FETCH for a UID with only MODSEQ
++                continue
++            # (A message already cached isn't asked for X-MAILBOX again: keep what came.)
+             msg.update(data)
+ 
+     async def sync_mailboxes(self, fields=None):
+@@ -962,7 +984,7 @@
+                         if i > 1:
+                             out += b' OR'
+                         out += b' X-GUID '
+-                        out += id.encode()
++                        out += guid_from_id(id).encode()
+                         i -= 1
+                     out += b' '
+             elif 'inMailboxOtherThan' == crit:
+@@ -1159,3 +1181,10 @@
+     'parentId':     lambda mbox, val: mbox['parentId'] == val,
+     'role':         lambda mbox, val: mbox['role'] == val,
+ }
++
++
++def idmap_first(mailboxIds):
++    """JMAP sends mailboxIds as {id: true}; older callers used a list."""
++    if isinstance(mailboxIds, dict):
++        return next(iter(mailboxIds))
++    return mailboxIds[0]
+diff -ruN '--exclude=.git' '--exclude=.idea' '--exclude=.vscode' up/jmap/account/imap/email.py live/jmap/account/imap/email.py
+--- up/jmap/account/imap/email.py	2026-11-29 14:00:59.095996800 -0500
++++ live/jmap/account/imap/email.py	2026-11-29 03:09:15.000000000 -0500
+@@ -14,6 +14,13 @@
+ }
+ FLAG2KEYWORD = {flag.lower(): kw for kw, flag in KEYWORD2FLAG.items()}
+ 
++def guid_from_id(id):
++    """The Dovecot GUID inside a blobId ('G...') or threadId ('T...'); ValueError if none."""
++    if not id or id[0] not in 'GT':
++        raise ValueError(id)
++    return bytes.fromhex(id[1:]).decode()
++
++
+ def keyword2flag(kw):
+     return KEYWORD2FLAG.get(kw, None) or kw.encode()
+ 
+@@ -61,11 +68,12 @@
+                 return self['DECODEDHEADERS']
+ 
+     def blobId(self):
+-        return f"G{self['X-GUID']}"
++        # Dovecot's maildir GUID holds '.', ',' and '=': hex keeps the Id valid (RFC 8620 §1.2)
++        return 'G' + self['X-GUID'].encode().hex()
+         # TODO: OBJECTID extension: return self['EMAILID'][0]
+ 
+     def threadId(self):
+-        return self['X-GUID']
++        return 'T' + self['X-GUID'].encode().hex()
+         # TODO: OBJECTID extension: self['THREADID'][0]
+ 
+     def hasAttachment(self):
+@@ -80,7 +88,10 @@
+         return asMessageIds(self.get_header('in-reply-to'))
+ 
+     def keywords(self):
+-        self['keywords'] = {FLAG2KEYWORD.get(f.lower(), f): True for f in self['FLAGS']}
++        # IMAP system flags with no JMAP keyword (\Recent, \Deleted) are left out: a keyword may not
++        # hold a backslash, and keywords are case-insensitive, sent lowercase (RFC 8621 §4.1.1).
++        self['keywords'] = {FLAG2KEYWORD.get(f.lower(), f.lower()): True for f in self['FLAGS']
++                            if f.lower() in FLAG2KEYWORD or not f.startswith(chr(92))}
+         return self['keywords']
+ 
+     def messageId(self):
+diff -ruN '--exclude=.git' '--exclude=.idea' '--exclude=.vscode' up/jmap/account/imap/mailbox.py live/jmap/account/imap/mailbox.py
+--- up/jmap/account/imap/mailbox.py	2026-11-29 14:00:59.096996300 -0500
++++ live/jmap/account/imap/mailbox.py	2026-11-29 00:23:04.000000000 -0500
+@@ -59,12 +59,12 @@
+         return self['parentId']
+         
+     def role(self):
+-        for f in self['flags']:
+-            if f not in KNOWN_SPECIALS:
+-                self['role'] = ROLE_MAP.get(f, None)
+-                break
+-        else:
+-            self['role'] = ROLE_MAP.get(self['imapname'].lower(), None)
++        # IMAP SPECIAL-USE flag first (RFC 6154), then a well-known folder name.
++        # (The 2021 code took the first non-structural flag of an unordered set.)
++        special = {'\\sent': 'sent', '\\drafts': 'drafts', '\\junk': 'junk', '\\trash': 'trash',
++                   '\\archive': 'archive', '\\all': 'all', '\\flagged': 'flagged', '\\important': 'important'}
++        roles = sorted(special[f.lower()] for f in self['flags'] if f.lower() in special)
++        self['role'] = roles[0] if roles else ROLE_MAP.get(self['imapname'].lower(), None)
+         return self['role']
+ 
+     def sortOrder(self):
+diff -ruN '--exclude=.git' '--exclude=.idea' '--exclude=.vscode' up/jmap/account/smtp.py live/jmap/account/smtp.py
+--- up/jmap/account/smtp.py	2026-11-29 14:00:59.097995400 -0500
++++ live/jmap/account/smtp.py	2026-11-29 03:10:55.000000000 -0500
+@@ -1,3 +1,4 @@
++import hashlib
+ import aiosmtplib as aiosmtplib
+ 
+ from jmap import errors
+@@ -13,14 +14,16 @@
+         self.smtp_host = smtp_host
+         self.smtp_port = smtp_port
+         self.email = email or username
++        # A valid JMAP Id for the one identity (RFC 8620 §1.2)
++        self.identity_id = 'i' + hashlib.sha256(self.email.lower().encode()).hexdigest()[:24]
+         self.capabilities["urn:ietf:params:jmap:submission"] = {
+-            "submissionExtensions": [],
++            "submissionExtensions": {},  # String[String[]] (RFC 8621 §1.3.2)
+             "maxDelayedSend": 44236800  # 512 days
+-        },
++        }
+ 
+         self.identities = {
+-            self.smtp_user: {
+-                'id': self.smtp_user,
++            self.identity_id: {
++                'id': self.identity_id,
+                 'name': self.name or self.smtp_user,
+                 'email': self.email,
+                 'replyTo': [{
+@@ -34,7 +37,7 @@
+             }
+         }
+ 
+-    async def identity_get(self, idmap, ids=None):
++    async def identity_get(self, idmap, ids=None, properties=None, **kwargs):
+         lst = []
+         notFound = []
+         if ids is None:
+@@ -72,8 +75,12 @@
+         created = {}
+         notCreated = {}
+         if create:
++            for submission in create.values():
++                # "#c1": an email created earlier in this request
++                submission['emailId'] = idmap.get(submission.get('emailId'))
++                submission['identityId'] = idmap.get(submission.get('identityId'))
+             emailIds = [e['emailId'] for e in create.values()]
+-            await self.fill_emails(['blobId'], emailIds)
++            await self.fill_emails(['blobId', 'sender', 'from', 'to', 'cc', 'bcc'], emailIds)
+         else:
+             create = {}
+         for cid, submission in create.items():
+@@ -97,18 +104,36 @@
+                 recipients.update(to['email'] for to in email['cc'] or ())
+                 recipients.update(to['email'] for to in email['bcc'] or ())
+ 
++            # The envelope and the message's own From/Sender must both be the account's address
++            shown = [a.get('email') or '' for a in (email['sender'] or email['from'] or ())]
++            if not shown or any(a.lower() != self.email.lower() for a in shown):
++                sender = shown[0] if shown else ''
++            if sender.lower() != self.email.lower():
++                notCreated[cid] = {'type': 'forbiddenFrom',
++                                   'description': 'You can only send as ' + self.email}
++                continue
++            recipients = [r for r in recipients if r]
++            if not recipients:
++                notCreated[cid] = {'type': 'noRecipients'}
++                continue
+             body = await self.download(email['blobId'])
+-
+-            await aiosmtplib.send(
+-                body,
+-                sender=sender,
+-                recipients=recipients,
++            try:
++              await aiosmtplib.send(
++                bytes(body),
++                sender=self.email,
++                recipients=list(recipients),
+                 hostname=self.smtp_host,
+                 port=self.smtp_port,
+-                # username=self.smtp_user,
+-                # password=self.smtp_pass,
+-            )
+-            id = 'fOobAr'
++                username=self.smtp_user,
++                password=self.smtp_pass,
++                start_tls=True,
++                validate_certs=False,  # loopback connection to this server's Exim
++              )
++            except Exception as e:
++                __import__('logging').exception('EmailSubmission: SMTP send failed')
++                notCreated[cid] = {'type': 'serverFail', 'description': e.__class__.__name__}
++                continue
++            id = 'S' + __import__('secrets').token_hex(12)
+             idmap.set(cid, id)
+             created[cid] = {'id': id}
+ 
+@@ -132,10 +157,10 @@
+ 
+             updateEmail = {}
+             for id in successfull:
+-                patch = onSuccessUpdateEmail.get(f"#{id}", None)
++                patch = (onSuccessUpdateEmail or {}).get(f"#{id}", None)
+                 if patch:
+                     updateEmail[create[id]['emailId']] = patch
+-            destroyEmail = [id for id in successfull if f"#{id}" in onSuccessDestroyEmail]
++            destroyEmail = [create[id]['emailId'] for id in successfull if f"#{id}" in (onSuccessDestroyEmail or [])]
+ 
+             if updateEmail or destroyEmail:
+                 update_result = await self.email_set(
+diff -ruN '--exclude=.git' '--exclude=.idea' '--exclude=.vscode' up/jmap/account/storage.py live/jmap/account/storage.py
+--- up/jmap/account/storage.py	2026-11-29 14:00:59.098995800 -0500
++++ live/jmap/account/storage.py	2026-11-29 00:19:45.000000000 -0500
+@@ -12,12 +12,15 @@
+     chunk_size = 4096
+ 
+     def __init__(self, dir=None):
+-        self.dir = dir or './data/'
++        import hashlib, os
++        base = dir or os.getenv('BLOB_DIR', '/var/lib/jmap-proxy/blobs')
++        self.dir = os.path.join(base, hashlib.sha256(self.id.encode()).hexdigest()[:32])
++        os.makedirs(self.dir, mode=0o700, exist_ok=True)
+ 
+     async def upload(self, stream, type):
+-        blobId = random.randbytes(16).hex()
++        blobId = 'B' + random.randbytes(16).hex()
+         size = 0
+-        async with open(f'data/{blobId}', 'w') as f:
++        async with open(f'{self.dir}/{blobId}', 'wb') as f:
+             async for chunk in stream:
+                 await f.write(chunk)
+                 size += len(chunk)
+@@ -30,14 +33,11 @@
+         }
+ 
+     async def download(self, blobId):
++        if not blobId.isalnum():
++            raise errors.notFound()
+         try:
+-            async with open(f'data/{blobId}', 'r') as file:
+-                body = bytearray()
+-                chunk = range(self.chunk_size)
+-                while len(chunk) == self.chunk_size:
+-                    chunk = await file.read(self.chunk_size)
+-                    body += chunk
+-                return body
++            async with open(f'{self.dir}/{blobId}', 'rb') as file:
++                return await file.read()
+         except FileNotFoundError:
+             raise errors.notFound()
+ 
+@@ -46,7 +46,7 @@
+     """Provides methods upload and download.
+     Proxies request to other HTTP service"""
+ 
+-    http = ClientSession()
++    http = None  # unused: blobs are stored locally
+ 
+     def __init__(self, base, http_session=None):
+         self.base = base
+diff -ruN '--exclude=.git' '--exclude=.idea' '--exclude=.vscode' up/jmap/api.py live/jmap/api.py
+--- up/jmap/api.py	2026-11-29 14:00:59.098995800 -0500
++++ live/jmap/api.py	2026-11-29 00:21:44.000000000 -0500
+@@ -35,6 +35,8 @@
+ 
+ 
+ async def api(request):
++    if not request.user.is_authenticated:
++        return Response('Authentication required', 401, headers={'WWW-Authenticate': 'Basic realm="JMAP"'})
+     results = []
+     results_bytag = {}
+ 
+@@ -87,13 +89,10 @@
+                 results.append((method_name, result, tag))
+             results_bytag[tag] = result
+         except errors.JmapError as e:
+-            results.append(e.to_dict())
++            results.append(('error', e.to_dict(), tag))
+         except Exception as e:
+-            results.append(('error', {
+-                'type': e.__class__.__name__,
+-                'message': str(e),
+-            }, tag))
+-            raise e
++            log.exception(f'JMAP method {method_name} failed')
++            results.append(('error', {'type': 'serverFail', 'description': e.__class__.__name__}, tag))
+         finally:
+             log_method_call(method_name, monotonic() * 1000 - t0, kwargs)
+ 
+diff -ruN '--exclude=.git' '--exclude=.idea' '--exclude=.vscode' up/jmap/mail.py live/jmap/mail.py
+--- up/jmap/mail.py	2026-11-29 14:00:59.102509400 -0500
++++ live/jmap/mail.py	2026-11-29 03:10:55.000000000 -0500
+@@ -43,7 +43,7 @@
+     raise NotImplementedError()
+ 
+ def api_Email_import(request, accountId, **kwargs):
+-    return request['user'].get_account(accountId).email_import(**kwargs)
++    return request['user'].get_account(accountId).email_import(request['idmap'], **kwargs)
+ 
+ def api_Email_parse(request, accountId, **kwargs):
+     return request['user'].get_account(accountId).email_parse(**kwargs)
+diff -ruN '--exclude=.git' '--exclude=.idea' '--exclude=.vscode' up/jmap/submission.py live/jmap/submission.py
+--- up/jmap/submission.py	2026-11-29 14:00:59.103510100 -0500
++++ live/jmap/submission.py	2026-11-29 00:20:52.000000000 -0500
+@@ -33,7 +33,7 @@
+ 
+ 
+ def api_Identity_get(request, accountId, **kwargs):
+-    return request['user'].get_account(accountId).identity_get(**kwargs)
++    return request["user"].get_account(accountId).identity_get(request["idmap"], **kwargs)
+ 
+ def api_Identity_set(request, accountId, **kwargs):
+     return request['user'].get_account(accountId).identity_set(**kwargs)
+diff -ruN '--exclude=.git' '--exclude=.idea' '--exclude=.vscode' up/server.py live/server.py
+--- up/server.py	2026-11-29 14:00:59.104509100 -0500
++++ live/server.py	2026-11-29 03:04:44.000000000 -0500
+@@ -53,7 +53,7 @@
+         account = user.accounts[accountId]
+     except KeyError:
+         return Response('No access to this accountId', 403)
+-    res = account.upload(request.stream(), request.headers['content-type'])
++    res = await account.upload(request.stream(), request.headers.get('content-type', 'application/octet-stream'))
+     return JSONResponse(res)
+ 
+ 
+@@ -66,9 +66,9 @@
+         return Response('No access to this accountId', 403)
+     blobId = request.path_params['blobId']
+     try:
+-        body = account.download(blobId)
+-    except Exception as e:
+-        return Response(str(e), 404)
++        body = bytes(await account.download(blobId))
++    except Exception:
++        return Response('Blob not found', 404)
+     name = request.path_params['name']
+     headers = {
+         'content-disposition': 'attachment; name=' + name
+@@ -79,9 +79,13 @@
+ 
+ 
+ async def well_known_jmap(request):
++    if not request.user.is_authenticated:
++        return Response('Authentication required', 401, headers={'WWW-Authenticate': 'Basic realm="JMAP"'})
+     res = {
++        # Vacation responses are not backed by anything on this server: don't advertise them
+         "capabilities": {name: module.capability
+-                         for name, module in CAPABILITIES.items()},
++                         for name, module in CAPABILITIES.items()
++                         if name != 'urn:ietf:params:jmap:vacationresponse'},
+         "username": request.user.username,
+         "accounts": {
+             account.id: {
+@@ -93,9 +97,8 @@
+             } for account in request.user.accounts.values()
+         },
+         "primaryAccounts": {
+-            "urn:ietf:params:jmap:mail": request.user.username,
+-            "urn:ietf:params:jmap:submission": request.user.username,
+-            "urn:ietf:params:jmap:vacationresponse": request.user.username,
++            "urn:ietf:params:jmap:mail": request.user.primary_account_id,
++            "urn:ietf:params:jmap:submission": request.user.primary_account_id,
+         },
+         "state": "0",
+         "apiUrl": BASEURL + "/api/",
+@@ -109,18 +112,20 @@
+ routes = [
+     Route('/api/', api, methods=["POST", "GET"]),
+     Route('/event/', event),
+-    Route('/upload/{accountId}', upload, methods=["POST"]),
++    Route('/upload/{accountId}/', upload, methods=["POST"]),
+     Route('/download/{accountId}/{blobId}/{name}', download),
+     Route('/.well-known/jmap', well_known_jmap),
++    Route('/session', well_known_jmap),
+ ]
+ 
+ middleware = [
+-    Middleware(CORSMiddleware, allow_origins=['*'], allow_headers=['authorization'], allow_methods=['*']),
+-    Middleware(AuthenticationMiddleware, backend=BasicAuthBackend()),
++    Middleware(CORSMiddleware, allow_origins=[o for o in os.getenv('CORS_ORIGINS', '').split(',') if o], allow_headers=['authorization', 'content-type', 'accept'], allow_methods=['GET', 'POST', 'OPTIONS'], expose_headers=['Retry-After']),
++    Middleware(AuthenticationMiddleware, backend=BasicAuthBackend(),
++               on_error=lambda conn, exc: Response(str(exc), 401, headers={'WWW-Authenticate': 'Basic realm="JMAP"'})),
+ ]
+ 
+ app = Starlette(
+-    debug=True,
++    debug=False,
+     routes=routes,
+     middleware=middleware,
+ )
+diff -ruN '--exclude=.git' '--exclude=.idea' '--exclude=.vscode' up/user.py live/user.py
+--- up/user.py	2026-11-29 14:00:59.109507600 -0500
++++ live/user.py	2026-11-29 13:53:29.000000000 -0500
+@@ -1,9 +1,25 @@
+ import binascii
++import hashlib
++import logging as log
++import os
++import time
++from logging.handlers import WatchedFileHandler
+ 
+ from starlette.authentication import AuthenticationBackend, AuthenticationError, BaseUser, AuthCredentials
+ 
+ from jmap import errors
+ from jmap.account import UserAccount
++from jmap.account.imap.account import LoginFailed
++
++# Wrong passwords, one line each, for fail2ban (filter.d/jmap-proxy.conf)
++auth_log = log.getLogger('jmap.auth')
++auth_log.setLevel(log.INFO)
++try:
++    _handler = WatchedFileHandler(os.getenv('AUTH_LOG', '/var/log/jmap-proxy/auth.log'))
++    _handler.setFormatter(log.Formatter('%(asctime)s %(message)s', '%Y-%m-%d %H:%M:%S'))
++    auth_log.addHandler(_handler)
++except OSError as e:
++    log.error(f'JMAP auth log not available, fail2ban sees no failed logins: {e}')
+ 
+ 
+ class User(BaseUser):
+@@ -14,9 +30,9 @@
+     """
+     def __init__(self, username: str, password: str, loop=None) -> None:
+         self.username = username
+-        self.accounts = {
+-            username: UserAccount(username, password, loop=loop),
+-        }
++        account = UserAccount(username, password, loop=loop)
++        self.accounts = {account.id: account}
++        self.primary_account_id = account.id
+         self.sessionState = '0'
+ 
+     async def ainit(self):
+@@ -26,6 +42,13 @@
+             except AttributeError:
+                 continue
+ 
++    async def close(self):
++        for account in self.accounts.values():
++            try:
++                await account.imap.logout()
++            except Exception:
++                pass
++
+     def get_account(self, accountId):
+         try:
+             return self.accounts[accountId]
+@@ -57,10 +80,30 @@
+         except (ValueError, UnicodeDecodeError, binascii.Error) as exc:
+             raise AuthenticationError('Invalid basic auth credentials')
+ 
+-        if decoded not in self.users:
+-            username, _, password = decoded.partition(":")
+-            user = User(username, password)
++        key = hashlib.sha256(decoded.encode()).hexdigest()
++        cached = self.users.get(key)
++        if cached and time.monotonic() - cached[1] < 600:
++            return AuthCredentials(["authenticated"]), cached[0]
++        if cached:
++            self.users.pop(key, None)
++            await cached[0].close()
++        username, _, password = decoded.partition(":")
++        if not username or not password:
++            raise AuthenticationError('Invalid basic auth credentials')
++        user = User(username, password)
++        try:
+             await user.ainit()
+-            self.users[decoded] = user
+-
+-        return AuthCredentials(["authenticated"]), self.users[decoded]
++        except LoginFailed:
++            await user.close()
++            ip = request.client.host if request.client else '-'
++            auth_log.warning(f'JMAP login failed: rip={ip} user={username[:200]!r}')
++            raise AuthenticationError('Invalid credentials')
++        except Exception:
++            await user.close()
++            log.exception(f'JMAP login for {username[:200]!r} failed on the server side')
++            raise
++        if len(self.users) >= 200:
++            _, (old, _) = self.users.popitem()
++            await old.close()
++        self.users[key] = (user, time.monotonic())
++        return AuthCredentials(["authenticated"]), user

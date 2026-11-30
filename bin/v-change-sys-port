@@ -73,6 +73,9 @@ else
 	if [ -d /var/lib/snappymail/ ]; then
 		sed -i "/\"hestia_port\":/c\\        \"hestia_port\": $PORT" /var/lib/snappymail/data/_data_/_default_/configs/plugin-change-password.json
 	fi
+	if [ -f /var/lib/tachyon/data/_data_/_default_/configs/plugin-change-password.json ]; then
+		sed -i "/\"hestia_port\":/c\\        \"hestia_port\": $PORT" /var/lib/tachyon/data/_data_/_default_/configs/plugin-change-password.json
+	fi
 
 	if [ -f "$HESTIA/data/firewall/rules.conf" ]; then
 		sed -i "/COMMENT='HESTIA'/c\RULE='2' ACTION='ACCEPT' PROTOCOL='TCP' PORT='$PORT' IP='0.0.0.0/0' COMMENT='HESTIA' SUSPENDED='no' TIME='07:40:16' DATE='2014-05-25'" "$HESTIA/data/firewall/rules.conf"

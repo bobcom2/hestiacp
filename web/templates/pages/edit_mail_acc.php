@@ -41,6 +41,21 @@
 						<input type="hidden" name="v_account" value="<?= tohtml(trim($v_account, "'")) ?>" class="js-account-input">
 					</div>
 					<div class="u-mb10">
+						<input type="hidden" name="v_name_present" value="1">
+						<label for="v_name" class="form-label">
+							<?= tohtml( _("Name")) ?> <span class="optional">(<?= tohtml( _("whose mailbox it is, in the organization's contact list")) ?>)</span>
+						</label>
+						<input type="text" class="form-control" name="v_name" id="v_name" maxlength="100" value="<?= tohtml($v_name ?? "") ?>">
+					</div>
+					<div class="form-check u-mb10">
+						<input class="form-check-input" type="checkbox" name="v_listed" id="v_listed" <?php if (($v_listed ?? "yes") != "no") echo "checked"; ?>>
+						<label for="v_listed"><?= tohtml( _("Show in the organization's contact list")) ?></label>
+					</div>
+					<div class="form-check u-mb10">
+						<input class="form-check-input" type="checkbox" name="v_from_name" id="v_from_name" <?php if (($v_from_name ?? "no") == "yes") echo "checked"; ?>>
+						<label for="v_from_name"><?= tohtml( _("Send mail under this name (the From name, in MailCraft)")) ?></label>
+					</div>
+					<div class="u-mb10">
 						<label for="v_password" class="form-label">
 							<?= tohtml( _("Password")) ?>
 							<button type="button" title="<?= tohtml( _("Generate")) ?>" class="u-unstyled-button u-ml5 js-generate-password">
@@ -119,6 +134,78 @@
 						</label>
 						<input type="text" class="form-control" name="v_rate" id="v_rate" value="<?= tohtml(trim($v_rate, "'")) ?>" <?php if ($_SESSION['userContext'] != "admin"){ echo "disabled"; }?>>
 					</div>
+					<?php if (!empty($v_share_accounts) && count($v_share_accounts) > 1) { ?>
+						<div class="u-mb20">
+							<input type="hidden" name="v_share_present" value="1">
+							<p class="form-label u-mb5">
+								<?= tohtml( _("Shared with")) ?> <span class="optional">(<?= tohtml( _("other accounts that may use this mailbox")) ?>)</span>
+							</p>
+							<?php foreach ($v_share_accounts as $share_account) {
+								if ($share_account == $v_account) continue;
+								$share_level = $v_shares[$share_account]["LEVEL"] ?? "none";
+								$share_send = ($v_shares[$share_account]["SEND"] ?? "no") == "yes";
+								$share_id = "v_share_" . md5($share_account);
+							?>
+								<div class="u-mb5" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+									<label for="<?= $share_id ?>" style="flex:1 1 170px;overflow-wrap:anywhere;margin:0;"><?= tohtml($share_account . "@" . $v_domain) ?></label>
+									<select class="form-select" style="flex:0 1 190px;" name="v_share_level[<?= tohtml($share_account) ?>]" id="<?= $share_id ?>">
+										<option value="none" <?php if ($share_level == "none") echo "selected"; ?>><?= tohtml( _("No access")) ?></option>
+										<option value="read" <?php if ($share_level == "read") echo "selected"; ?>><?= tohtml( _("Read only")) ?></option>
+										<option value="manage" <?php if ($share_level == "manage") echo "selected"; ?>><?= tohtml( _("Read and manage")) ?></option>
+									</select>
+									<div class="form-check" style="margin:0;">
+										<input class="form-check-input" type="checkbox" name="v_share_send[<?= tohtml($share_account) ?>]" id="<?= $share_id ?>_send" <?php if ($share_send) echo "checked"; ?>>
+										<label for="<?= $share_id ?>_send"><?= tohtml( _("Send as")) ?></label>
+									</div>
+								</div>
+							<?php } ?>
+						</div>
+					<?php } ?>
+					<?php if (!empty($v_share_accounts) && count($v_share_accounts) > 1) { ?>
+						<div class="u-mb20">
+							<input type="hidden" name="v_fshare_present" value="1">
+							<p class="form-label u-mb5">
+								<?= tohtml( _("Shared folders")) ?> <span class="optional">(<?= tohtml( _("one folder and what is in it, without the rest of the mailbox")) ?>)</span>
+							</p>
+							<?php foreach ($v_folder_shares ?? [] as $share) {
+								$share_id = "v_fshare_" . md5($share["FOLDER"] . "\n" . $share["ACCOUNT"]);
+							?>
+								<div class="u-mb5" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+									<label for="<?= $share_id ?>" style="flex:1 1 170px;overflow-wrap:anywhere;margin:0;"><b><?= tohtml($share["FOLDER"]) ?></b> &rarr; <?= tohtml($share["ACCOUNT"] . "@" . $v_domain) ?></label>
+									<select class="form-select" style="flex:0 1 190px;" name="v_fshare_level[<?= md5($share["FOLDER"] . "\n" . $share["ACCOUNT"]) ?>]" id="<?= $share_id ?>">
+										<option value="none"><?= tohtml( _("Stop sharing")) ?></option>
+										<option value="read" <?php if ($share["LEVEL"] == "read") echo "selected"; ?>><?= tohtml( _("Read only")) ?></option>
+										<option value="manage" <?php if ($share["LEVEL"] == "manage") echo "selected"; ?>><?= tohtml( _("Read and manage")) ?></option>
+									</select>
+								</div>
+							<?php } ?>
+							<?php if (true) { ?>
+								<div class="u-mb5">
+									<input type="text" class="form-control" name="v_fshare_create" maxlength="200" value="<?= tohtml($fshare_created ?? "") ?>" placeholder="<?= tohtml( _("New folder (made in this mailbox on the server)")) ?>" aria-label="<?= tohtml( _("New folder")) ?>">
+								</div>
+								<div class="u-mb5" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+									<select class="form-select" style="flex:1 1 150px;" name="v_fshare_new_folder" aria-label="<?= tohtml( _("Folder to share")) ?>">
+										<option value=""><?= tohtml( _("Share a folder (or the new one)")) ?>&hellip;</option>
+										<?php foreach ($v_share_folders ?? [] as $share_folder) { ?>
+											<option value="<?= tohtml($share_folder) ?>"><?= tohtml($share_folder) ?></option>
+										<?php } ?>
+									</select>
+									<select class="form-select" style="flex:1 1 150px;" name="v_fshare_new_account" aria-label="<?= tohtml( _("Account to share it with")) ?>">
+										<option value=""><?= tohtml( _("with")) ?>&hellip;</option>
+										<?php foreach ($v_share_accounts as $share_account) {
+											if ($share_account == $v_account) continue;
+										?>
+											<option value="<?= tohtml($share_account) ?>"><?= tohtml($share_account . "@" . $v_domain) ?></option>
+										<?php } ?>
+									</select>
+									<select class="form-select" style="flex:0 1 190px;" name="v_fshare_new_level" aria-label="<?= tohtml( _("Access")) ?>">
+										<option value="read"><?= tohtml( _("Read only")) ?></option>
+										<option value="manage"><?= tohtml( _("Read and manage")) ?></option>
+									</select>
+								</div>
+							<?php } ?>
+						</div>
+					<?php } ?>
 				</div>
 				<div class="sidebar-right-grid-sidebar">
 					<?php require $_SERVER["HESTIA"] . "/web/templates/includes/email-settings-panel.php"; ?>

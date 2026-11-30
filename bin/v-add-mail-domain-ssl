@@ -107,6 +107,12 @@ elif [ "$WEBMAIL" == "rainloop" ]; then
 	if [ -n "$PROXY_SYSTEM" ]; then
 		PROXY_TEMPLATE="default_rainloop"
 	fi
+elif [ -n "$WEBMAIL" ] && [ -f "$HESTIA/data/templates/mail/$WEB_SYSTEM/$WEBMAIL.stpl" ]; then
+	# Any other installed client that ships its own templates (e.g. tachyon)
+	WEBMAIL_TEMPLATE="$WEBMAIL"
+	if [ -n "$PROXY_SYSTEM" ]; then
+		PROXY_TEMPLATE="default_$WEBMAIL"
+	fi
 else
 	WEBMAIL_TEMPLATE="disabled"
 	if [ -n "$PROXY_SYSTEM" ]; then

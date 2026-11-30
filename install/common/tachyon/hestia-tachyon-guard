@@ -1,0 +1,183 @@
+#!/bin/bash
+# hestia-tachyon-guard: keep the Tachyon webmail integration in place after
+# HestiaCP package updates.
+#
+# A Hestia update replaces the files it owns in /usr/local/hestia. Tachyon's own
+# files are not package-owned and survive, but these core-script patches are lost:
+#   bin/v-add-mail-domain-ssl   generic webmail template branch (without it every
+#                               Let's Encrypt renewal disables Tachyon over HTTPS)
+#   bin/v-change-sys-port       keep the change-password plugin port in sync
+#   bin/v-change-sys-hostname   keep the change-password plugin host in sync
+# This script re-applies them in place (so upstream fixes to those scripts are
+# kept), restores any missing Tachyon files from /usr/local/share/hestia-tachyon,
+# makes sure WEBMAIL_SYSTEM lists tachyon, and repairs any Tachyon domain whose
+# webmail config was switched away. It is idempotent and safe to run any time.
+#
+# Run by: /etc/apt/apt.conf.d/99hestia-tachyon (after every dpkg run) and
+#         /etc/cron.d/hestia-tachyon (daily, before the Let's Encrypt job).
+#
+# Usage: hestia-tachyon-guard [--quiet]
+
+# GUARD_ROOT lets the patch logic be tested against a copy of Hestia
+HESTIA=${GUARD_ROOT:-/usr/local/hestia}
+BIN=$HESTIA/bin
+SHARE=/usr/local/share/hestia-tachyon
+TC_DIR=/var/lib/tachyon
+LOG=${GUARD_LOG:-/var/log/hestia-tachyon.log}
+QUIET="no"
+[ "$1" = "--quiet" ] && QUIET="yes"
+changed=0
+failed=0
+
+log() {
+	echo "$(date '+%F %T') guard: $*" >> "$LOG"
+	[ "$QUIET" = "yes" ] || echo "$*"
+}
+
+notify_admin() {
+	"$BIN/v-add-user-notification" admin "Tachyon webmail" "$1" > /dev/null 2>&1
+}
+
+[ "$(id -u)" = "0" ] || { echo "ERROR: must run as root"; exit 10; }
+# Nothing to guard if Hestia or Tachyon is not installed
+[ -d "$BIN" ] && [ -f "$TC_DIR/index.php" ] || exit 0
+
+# Apply an awk insertion to a file; keep the original if the result breaks bash.
+apply_patch() {
+	local file=$1 desc=$2 awkprog=$3
+	local tmp
+	tmp=$(mktemp)
+	awk "$awkprog" "$file" > "$tmp"
+	if cmp -s "$file" "$tmp"; then
+		rm -f "$tmp"
+		log "WARNING: could not find the insertion point in $file ($desc); upstream code changed?"
+		failed=1
+		return 1
+	fi
+	if ! bash -n "$tmp"; then
+		rm -f "$tmp"
+		log "ERROR: patched $file fails bash -n; left unchanged ($desc)"
+		failed=1
+		return 1
+	fi
+	cat "$tmp" > "$file" # keeps owner and mode
+	rm -f "$tmp"
+	log "re-applied: $desc in $file"
+	changed=1
+}
+
+#----------------------------------------------------------#
+# 1. Core script patches                                   #
+#----------------------------------------------------------#
+
+f=$BIN/v-add-mail-domain-ssl
+if [ -f "$f" ] && ! grep -q 'PROXY_TEMPLATE="default_\$WEBMAIL"' "$f"; then
+	# Insert a generic branch before the "else" that closes the webmail if/elif chain
+	apply_patch "$f" "generic webmail SSL template branch" '
+		/^elif \[ "\$WEBMAIL" == "snappymail" \]; then$/ { in_chain = 1 }
+		in_chain && /^else$/ && !done {
+			print "elif [ -n \"$WEBMAIL\" ] && [ -f \"$HESTIA/data/templates/mail/$WEB_SYSTEM/$WEBMAIL.stpl\" ]; then"
+			print "\t# Any other installed client that ships its own templates (e.g. tachyon)"
+			print "\tWEBMAIL_TEMPLATE=\"$WEBMAIL\""
+			print "\tif [ -n \"$PROXY_SYSTEM\" ]; then"
+			print "\t\tPROXY_TEMPLATE=\"default_$WEBMAIL\""
+			print "\tfi"
+			done = 1
+		}
+		{ print }'
+fi
+
+# Port/hostname: add a tachyon twin right after the snappymail sed's closing "fi"
+for pair in "v-change-sys-port:hestia_port" "v-change-sys-hostname:hestia_host"; do
+	f=$BIN/${pair%%:*}
+	key=${pair##*:}
+	if [ -f "$f" ] && ! grep -q '/var/lib/tachyon' "$f"; then
+		apply_patch "$f" "tachyon $key sync" '
+			/sed -i .*\/var\/lib\/snappymail\/data\/_data_\/_default_\/configs\/plugin-change-password\.json/ {
+				line = $0; want_fi = 1; print; next
+			}
+			want_fi && /^[ \t]*fi[ \t]*$/ {
+				print
+				ind = $0; sub(/fi.*/, "", ind)
+				tline = line; gsub(/\/var\/lib\/snappymail/, "/var/lib/tachyon", tline)
+				print ind "if [ -f /var/lib/tachyon/data/_data_/_default_/configs/plugin-change-password.json ]; then"
+				print tline
+				print ind "fi"
+				want_fi = 0; next
+			}
+			{ print }'
+	fi
+done
+
+#----------------------------------------------------------#
+# 2. Tachyon files (restore from the safe copy if missing) #
+#----------------------------------------------------------#
+
+restore() {
+	local src=$1 dst=$2 mode=$3
+	if [ -f "$src" ] && ! cmp -s "$src" "$dst"; then
+		mkdir -p "$(dirname "$dst")"
+		install -m "$mode" -o root -g root "$src" "$dst"
+		log "restored $dst"
+		changed=1
+	fi
+}
+restore "$SHARE/bin/v-add-sys-tachyon" "$BIN/v-add-sys-tachyon" 755
+restore "$SHARE/bin/v-delete-sys-tachyon" "$BIN/v-delete-sys-tachyon" 755
+restore "$SHARE/install.php" "$HESTIA/install/common/tachyon/install.php" 644
+for web in nginx apache2; do
+	for t in "$SHARE"/templates/$web/*; do
+		[ -f "$t" ] || continue
+		# Keep both the active copy and the install copy (used by v-update-mail-templates)
+		restore "$t" "$HESTIA/data/templates/mail/$web/$(basename "$t")" 644
+		restore "$t" "$HESTIA/install/deb/templates/mail/$web/$(basename "$t")" 644
+	done
+done
+
+#----------------------------------------------------------#
+# 3. WEBMAIL_SYSTEM must list tachyon                      #
+#----------------------------------------------------------#
+
+webmail_system=$(sed -n "s/^WEBMAIL_SYSTEM='\(.*\)'$/\1/p" "$HESTIA/conf/hestia.conf")
+if ! echo ",$webmail_system," | grep -q ',tachyon,'; then
+	"$BIN/v-change-sys-config-value" 'WEBMAIL_SYSTEM' "${webmail_system:+$webmail_system,}tachyon"
+	log "added tachyon to WEBMAIL_SYSTEM"
+	changed=1
+fi
+
+#----------------------------------------------------------#
+# 4. Repair Tachyon domains whose vhost lost Tachyon       #
+#----------------------------------------------------------#
+
+restart=0
+for conf in "$HESTIA"/data/users/*/mail.conf; do
+	[ -f "$conf" ] || continue
+	user=$(basename "$(dirname "$conf")")
+	for domain in $(grep "WEBMAIL='tachyon'" "$conf" | sed -n "s/^DOMAIN='\([^']*\)'.*/\1/p"); do
+		dir="/home/$user/conf/mail/$domain"
+		[ -d "$dir" ] || continue
+		broken=0
+		for c in "$dir"/{apache2,nginx}.conf "$dir"/{apache2,nginx}.ssl.conf; do
+			[ -f "$c" ] || continue
+			grep -q '/var/lib/tachyon' "$c" || broken=1
+		done
+		if [ "$broken" = 1 ]; then
+			"$BIN/v-add-mail-domain-webmail" "$user" "$domain" tachyon no yes \
+				&& log "repaired webmail config for $domain ($user)" \
+				|| { log "ERROR: could not repair webmail config for $domain ($user)"; failed=1; }
+			restart=1
+		fi
+	done
+done
+if [ "$restart" = 1 ]; then
+	"$BIN/v-restart-web" yes > /dev/null 2>&1
+	"$BIN/v-restart-proxy" yes > /dev/null 2>&1
+	changed=1
+fi
+
+if [ "$failed" = 1 ]; then
+	notify_admin "The Tachyon guard could not fully re-apply its Hestia patches after an update. See $LOG on the server."
+	exit 1
+fi
+[ "$changed" = 1 ] || [ "$QUIET" = "yes" ] || log "ok, nothing to do"
+exit 0

@@ -1,0 +1,887 @@
+diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-proxy/jmap/account/imap/account.py /opt/jmap-proxy/jmap/account/imap/account.py
+--- jmap-proxy/jmap/account/imap/account.py	2026-11-29 13:53:29.000000000 -0500
++++ jmap-proxy/jmap/account/imap/account.py	2026-11-29 18:54:57.111169855 -0500
+@@ -1,4 +1,5 @@
+ import hashlib
++import logging as log
+ import asyncio
+ import itertools
+ from datetime import datetime
+@@ -54,6 +55,10 @@
+ 
+         self.imap = IMAP4(host, port, timeout=600, loop=loop)
+         self.imapname_all = 'virtual/All'
++        # Another account's mailbox opened with this sign-in: its folders are under
++        # shared/<its address> (Dovecot's shared namespace); None for one's own mailbox
++        self.shared_root = None
++        self.rights = None  # of a shared mailbox: 'read' or 'manage'
+ 
+     async def ainit(self):
+         """Asynchronously connects to imap class"""
+@@ -191,7 +196,7 @@
+                 notDestroyed[id] = e.to_dict()
+ 
+         await self.sync_mailboxes({'id','imapname'})
+-        for cid, imapname in created_imapnames.values():
++        for cid, imapname in created_imapnames.items():
+             mbox = self.byimapname.get(imapname, None)
+             if mbox:
+                 created[cid] = {'id': mbox['id']}
+@@ -416,7 +421,17 @@
+                 continue
+ 
+             # Fill most of msg properties except header:*
+-            data = {prop: msg[prop] for prop in fill_props}
++            data = {}
++            for prop in fill_props:
++                try:
++                    data[prop] = msg[prop]
++                except Exception:
++                    # One odd message (a header or part this code can't read) must not fail
++                    # the whole request: it is given without that property, and logged
++                    if prop in ('mailboxIds', 'blobId', 'threadId'):
++                        raise
++                    log.exception(f'Email/get: {prop} of {id} could not be read')
++                    data[prop] = {} if prop == 'keywords' else None
+             if 'mailboxIds' in data:
+                 # Id[Boolean] on the wire (RFC 8621 §4.1.1); kept as a list inside the proxy
+                 data['mailboxIds'] = {mid: True for mid in data['mailboxIds']}
+@@ -490,11 +505,15 @@
+         }
+ 
+     async def _imap_append(self, body, imapname='INBOX', flags=None, data=None):
+-        ok, lines = await self.imap.append(body, imapname, flags)
++        ok, lines = await self.imap.append(body, quoted(imapname), flags)
+         match = re.search(r'\[APPENDUID (\d+) (\d+)\]', lines[-1])
++        if not match:
++            if 'NOPERM' in lines[-1]:
++                raise errors.forbidden('This folder was not given to you to add mail to')
++            raise errors.serverFail(lines[-1][:200])
+         # ensure refreshed folder view
+         ok, lines = await self.imap.noop()
+-        ok, lines = await self.imap.uid_search(f"X-REAL-UID {match[2]} X-MAILBOX {imapname}", ret='ALL')
++        ok, lines = await self.imap.uid_search(f"X-REAL-UID {match[2]} X-MAILBOX {quoted(imapname)}", ret='ALL')
+         search = parse_esearch(lines)
+         ok, lines = await self.imap.uid_fetch(search['ALL'], "(UID X-GUID)")
+         for seq, fetch in parse_fetch(lines[:-1]):
+@@ -839,16 +858,30 @@
+         if fields is None:
+             fields = {'totalEmails', 'unreadEmails', 'totalThreads', 'unreadThreads'}
+         new_state = now_state()
+-        ok, lines = await self.imap.list(ret='SPECIAL-USE SUBSCRIBED STATUS (MESSAGES X-GUID)')
++        if self.shared_root:
++            patterns = '(%s %s)' % (quoted(self.shared_root), quoted(self.shared_root + '/*'))
++            ok, lines = await self.imap.list('""', patterns, ret='SPECIAL-USE SUBSCRIBED STATUS (MESSAGES X-GUID)')
++        else:
++            ok, lines = await self.imap.list(ret='SPECIAL-USE SUBSCRIBED STATUS (MESSAGES X-GUID)')
+         for flags, sep, imapnameq, status in parse_list_status(lines):
+             imapname = unquoted(imapnameq)
++            if not self.shared_root and (imapname == 'shared' or imapname.startswith('shared/')):
++                continue  # other accounts' mailboxes: each is an account of its own here
+             flags = set(f.lower() for f in flags)
+             if flags.intersection({'\\noselect', '\\nonexistent'}):
+                 continue
+             id = status['X-GUID']
+             mailbox = self.mailboxes.get(id, None)
+             if mailbox:
+-                deleted_ids.remove(id)
++                deleted_ids.discard(id)
++                # Renamed or moved since (it, or a folder it is in): known by its new name, for
++                # the folders in it to find it
++                if self.byimapname.get(imapname) is not mailbox:
++                    for was in [name for name, known in self.byimapname.items() if known is mailbox]:
++                        del self.byimapname[was]
++                    self.byimapname[imapname] = mailbox
++                if mailbox.get('deleted'):
++                    mailbox['deleted'] = None
+             else:
+                 mailbox = ImapMailbox(id=id, imapname=imapname, sep=sep, flags=flags)
+                 mailbox.db = self
+diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-proxy/jmap/account/imap/email.py /opt/jmap-proxy/jmap/account/imap/email.py
+--- jmap-proxy/jmap/account/imap/email.py	2026-11-29 03:09:15.000000000 -0500
++++ jmap-proxy/jmap/account/imap/email.py	2026-11-29 16:31:40.997988506 -0500
+@@ -57,7 +57,13 @@
+ 
+     def DECODEDHEADERS(self):
+         try:
+-            self['DECODEDHEADERS'] = self['BODY[HEADER]'].decode()
++            # Headers are meant to be ASCII; mail that puts raw 8-bit text in them is read as
++            # UTF-8 when it is, else as Latin-1, rather than failing the whole request
++            raw = bytes(self['BODY[HEADER]'])
++            try:
++                self['DECODEDHEADERS'] = raw.decode()
++            except UnicodeDecodeError:
++                self['DECODEDHEADERS'] = raw.decode('latin-1')
+             # free memory but keep in dict to avoid fetching it again
+             self['BODY[HEADER]'] = None
+             return self['DECODEDHEADERS']
+@@ -104,13 +110,22 @@
+ 
+     def preview(self):
+         try:
+-            preview = self['PREVIEW'][1]
+-            if isinstance(preview, str):
+-                return unquoted(preview)
+-            else:
+-                return preview.decode()
+-        except KeyError:
++            # ("FUZZY", text), the text alone, or NIL; the text quoted or as a literal (bytes)
++            preview = self['PREVIEW']
++            if isinstance(preview, (list, tuple)):
++                preview = preview[-1] if preview else None
++            if isinstance(preview, (bytes, bytearray)):
++                return bytes(preview).decode(errors='replace')
++            if isinstance(preview, str) and preview.upper() != 'NIL':
++                return unquoted(preview) if preview[:1] == '"' else preview
++        except (KeyError, IndexError):
+             pass
++        try:
++            return self.preview_of_body()
++        except Exception:
++            return ''  # a message is still listed when no preview can be made of it
++
++    def preview_of_body(self):
+         for part in self['bodyValues'].values():
+             if part['type'] == 'text/plain':
+                 return part['value'].strip()[:256]
+diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-proxy/jmap/account/imap/mailbox.py /opt/jmap-proxy/jmap/account/imap/mailbox.py
+--- jmap-proxy/jmap/account/imap/mailbox.py	2026-11-29 00:23:04.000000000 -0500
++++ jmap-proxy/jmap/account/imap/mailbox.py	2026-11-29 18:06:37.108242964 -0500
+@@ -14,6 +14,7 @@
+   'bulk mail': 'junk',
+   'junk': 'junk',
+   'junk mail': 'junk',
++  'spam': 'junk',
+   'spam mail': 'junk',
+   'spam messages': 'junk',
+ 
+@@ -42,19 +43,36 @@
+     def __missing__(self, key):
+         return getattr(self, key)()
+ 
++    def relative(self):
++        """The mailbox's name within its account. A shared mailbox's folders are
++        shared/<address>/<folder> on the server, and its Inbox is shared/<address>."""
++        root = getattr(self.db, 'shared_root', None)
++        imapname = self['imapname']
++        if root:
++            if imapname == root:
++                return 'INBOX'
++            if imapname.startswith(root + self['sep']):
++                return imapname[len(root) + 1:]
++        return imapname
++
+     def name(self):
++        relative = self.relative()
+         try:
+-            parentname, name = self['imapname'].rsplit(self['sep'], maxsplit=1)
++            parentname, name = relative.rsplit(self['sep'], maxsplit=1)
+         except ValueError:
+-            name = self['imapname']
++            name = relative
+         self['name'] = imap_utf7_decode(name.encode())
+         return self['name']
+ 
+     def parentId(self):
++        root = getattr(self.db, 'shared_root', None)
+         try:
+-            parentname, name = self['imapname'].rsplit(self['sep'], maxsplit=1)
++            parentname, name = self.relative().rsplit(self['sep'], maxsplit=1)
++            if root:
++                parentname = root if parentname == 'INBOX' else root + self['sep'] + parentname
+             self['parentId'] = self.db.byimapname[parentname]['id']
+-        except ValueError:
++        except (ValueError, KeyError):
++            # (KeyError: a folder shared by itself, in a folder that wasn't)
+             self['parentId'] = None
+         return self['parentId']
+         
+@@ -64,7 +82,15 @@
+         special = {'\\sent': 'sent', '\\drafts': 'drafts', '\\junk': 'junk', '\\trash': 'trash',
+                    '\\archive': 'archive', '\\all': 'all', '\\flagged': 'flagged', '\\important': 'important'}
+         roles = sorted(special[f.lower()] for f in self['flags'] if f.lower() in special)
+-        self['role'] = roles[0] if roles else ROLE_MAP.get(self['imapname'].lower(), None)
++        self['role'] = roles[0] if roles else ROLE_MAP.get(self.relative().lower(), None)
++        own_sent = getattr(self.db, 'sent_folder', None)
++        if own_sent:
++            # A shared mailbox one sends from without managing it: what is sent is filed in
++            # a folder of one's own, not in its Sent
++            if self.relative() == own_sent:
++                self['role'] = 'sent'
++            elif self['role'] == 'sent':
++                self['role'] = None
+         return self['role']
+ 
+     def sortOrder(self):
+@@ -87,16 +113,22 @@
+ 
+     def myRights(self):
+         can_select = '\\noselect' not in self['flags']
++        # A shared mailbox given to read only (the server refuses the rest anyway)
++        level_of = getattr(self.db, 'level_of', None)
++        write = ((level_of(self.relative()) if level_of else None) in (None, 'manage')
++                 or self.relative() == getattr(self.db, 'sent_folder', None))
++        # Folders are made, renamed and removed by who manages the whole mailbox
++        arrange = write and getattr(self.db, 'rights', None) in (None, 'manage')
+         self['myRights'] = {
+             'mayReadItems': can_select,
+-            'mayAddItems': can_select,
+-            'mayRemoveItems': can_select,
+-            'maySetSeen': can_select,
+-            'maySetKeywords': can_select,
+-            'mayCreateChild': True,
+-            'mayRename': False if self['role'] else True,
+-            'mayDelete': False if self['role'] else True,
+-            'maySubmit': can_select,
++            'mayAddItems': can_select and write,
++            'mayRemoveItems': can_select and write,
++            'maySetSeen': can_select and write,
++            'maySetKeywords': can_select and write,
++            'mayCreateChild': arrange,
++            'mayRename': False if self['role'] or not arrange else True,
++            'mayDelete': False if self['role'] or not arrange else True,
++            'maySubmit': can_select and bool(getattr(self.db, 'identities', None)),
+         }
+         return self['myRights']
+ 
+@@ -106,7 +138,8 @@
+             parent = self.db.mailboxes[self['parentId']]
+             self['imapname'] = parent['imapname'] + parent['sep'] + encname
+         else:
+-            self['imapname'] = encname
++            root = getattr(self.db, 'shared_root', None)
++            self['imapname'] = root + '/' + encname if root else encname
+         return self['imapname']
+ 
+     def created(self):
+diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-proxy/jmap/account/__init__.py /opt/jmap-proxy/jmap/account/__init__.py
+--- jmap-proxy/jmap/account/__init__.py	2026-11-29 00:19:21.000000000 -0500
++++ jmap-proxy/jmap/account/__init__.py	2026-11-29 18:06:37.109242973 -0500
+@@ -1,24 +1,138 @@
++import hashlib
++
++from jmap import errors
+ from .personal import PersonalAccount
+ from .imap import ImapAccount
+ from .smtp import SmtpAccountMixin
+ from .storage import FileBlobMixin
++from .imap.imap_utf7 import imap_utf7_encode
+ 
+ 
+ class UserAccount(ImapAccount, FileBlobMixin, SmtpAccountMixin, PersonalAccount):
++    sent_folder = None
++    folder_rights = {}  # of a shared mailbox: its folders given by themselves, {name: 'read' or 'manage'}
++
+     def __init__(self,
+                  username, password,
+                  imap_host='127.0.0.1', imap_port=143,
+                  storage_path=None,
+                  smtp_host='127.0.0.1', smtp_port=587,
+                  loop=None,
++                 shared=None, send_as=(),
+                  ):
++        """`shared` is (address, 'read', 'manage' or 'none', may send, {folder: 'read' or 'manage'})
++        to open another account's mailbox, or the folders of it that were given by themselves,
++        with this sign-in; `send_as` are the other addresses this account may send from."""
+         ImapAccount.__init__(self, username, password, imap_host, imap_port, loop)
++        email = username
++        if shared:
++            owner, level, may_send, folders = shared
++            self.folder_rights = {imap_utf7_encode(name).decode(): of for name, of in folders.items()}
++            self.id = 'a' + hashlib.sha256(f'{owner}*{username}'.lower().encode()).hexdigest()[:24]
++            self.name = owner
++            self.shared_root = 'shared/' + owner
++            self.imapname_all = 'virtual/shared/' + owner
++            self.rights = level
++            self.is_personal = False
++            if may_send and level != 'manage':
++                # The folder of one's own in the shared mailbox that the copies of what one sends
++                # are filed in (made by Hestia's v-rebuild-mail-account-shares, with the rights)
++                self.sent_folder = 'Sent by ' + username.split('@')[0].replace('.', '_')
++            email = owner
+         FileBlobMixin.__init__(self, storage_path)
+-        SmtpAccountMixin.__init__(self, username, password, smtp_host, smtp_port, email=username)
++        SmtpAccountMixin.__init__(self, username, password, smtp_host, smtp_port, email=email)
++        if shared and not may_send:
++            self.capabilities.pop('urn:ietf:params:jmap:submission', None)
++            self.identities = {}
++        for address in send_as:
++            id = 'i' + hashlib.sha256(address.lower().encode()).hexdigest()[:24]
++            self.identities[id] = {
++                'id': id, 'name': address, 'email': address,
++                'replyTo': [{'name': address, 'email': address}],
++                'bcc': None, 'textSignature': "", 'htmlSignature': "", 'mayDelete': False,
++            }
+ 
+     async def ainit(self):
+         await ImapAccount.ainit(self)
+ 
++    def refuse_unless_managing(self):
++        # (Dovecot refuses too, but some of it silently: a flag that isn't kept)
++        if self.rights not in (None, 'manage'):
++            raise errors.forbidden('This shared mailbox was not given to you to change')
++
++    def level_of(self, relative):
++        """What one may do in a folder (named within the account): None in one's own mailbox,
++        else 'manage', 'read' or 'none'. What was given for the folder, or for the nearest
++        folder it is in, comes before what was given for the whole mailbox."""
++        level, best = self.rights, -1
++        for folder, of in self.folder_rights.items():
++            if (relative == folder or relative.startswith(folder + '/')) and len(folder) > best:
++                level, best = of, len(folder)
++        return level
++
++    def restricted(self):
++        """Is there anything in this account one may not change?"""
++        return self.rights is not None and (self.rights != 'manage' or 'read' in self.folder_rights.values())
++
++    def managed_ids(self):
++        return {m['id'] for m in self.mailboxes.values() if not m['deleted'] and self.level_of(m.relative()) == 'manage'}
++
++    def refuse(self):
++        raise errors.forbidden('This was not given to you to change')
++
++    def own_sent_id(self):
++        """The folder one's sent mail is filed in, of a shared mailbox one may send from but not manage."""
++        if not self.sent_folder:
++            return None
++        mailbox = self.byimapname.get(self.shared_root + '/' + self.sent_folder)
++        return mailbox['id'] if mailbox and not mailbox['deleted'] else None
++
++    async def email_set(self, idmap, ifInState=None, create=None, update=None, destroy=None):
++        if self.restricted():
++            # Mail is changed, added and removed in the folders one manages. In one's own sent
++            # folder, only what sending needs: the marks of what one sent, and taking back a copy
++            managed, sent = self.managed_ids(), self.own_sent_id()
++            for email in (create or {}).values():
++                boxes = [idmap.get(id) for id in (email.get('mailboxIds') or ())]
++                if not boxes or any(box not in managed for box in boxes):
++                    self.refuse()
++            ids = [idmap.get(id) for id in list(update or ()) + list(destroy or ())]
++            await self.fill_emails(['mailboxIds'], ids)
++            marks_only = set()
++            for id in ids:
++                msg = self.emails.get(id)
++                boxes = list(msg['mailboxIds']) if msg else []
++                if boxes and sent is not None and boxes == [sent]:
++                    marks_only.add(id)
++                elif not boxes or any(box not in managed for box in boxes):
++                    self.refuse()
++            for id, patch in (update or {}).items():
++                for path, value in (patch or {}).items():
++                    if path.startswith('keywords'):
++                        continue
++                    if path == 'mailboxIds':
++                        boxes = list(value or ())
++                    elif path.startswith('mailboxIds/'):
++                        boxes = [path.split('/', 1)[1]] if value else []
++                    else:
++                        self.refuse()
++                    if idmap.get(id) in marks_only or any(idmap.get(box) not in managed for box in boxes):
++                        self.refuse()
++        return await ImapAccount.email_set(self, idmap, ifInState=ifInState, create=create, update=update, destroy=destroy)
++
++    async def email_import(self, idmap, ifInState=None, emails=()):
++        if self.restricted():
++            managed, sent = self.managed_ids(), self.own_sent_id()
++            for email in (emails or {}).values():
++                boxes = [idmap.get(id) for id in (email.get('mailboxIds') or ())]
++                if not boxes or (any(box not in managed for box in boxes) and (sent is None or boxes != [sent])):
++                    self.refuse()
++        return await ImapAccount.email_import(self, idmap, ifInState=ifInState, emails=emails)
++
++    async def mailbox_set(self, idmap, **kwargs):
++        self.refuse_unless_managing()
++        return await ImapAccount.mailbox_set(self, idmap, **kwargs)
++
+     async def upload(self, stream, type=None):
+         # Overrides ImapAccount.upload
+         return await FileBlobMixin.upload(self, stream, type)
+diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-proxy/jmap/account/smtp.py /opt/jmap-proxy/jmap/account/smtp.py
+--- jmap-proxy/jmap/account/smtp.py	2026-11-29 03:10:55.000000000 -0500
++++ jmap-proxy/jmap/account/smtp.py	2026-11-29 15:23:20.811032723 -0500
+@@ -104,13 +104,13 @@
+                 recipients.update(to['email'] for to in email['cc'] or ())
+                 recipients.update(to['email'] for to in email['bcc'] or ())
+ 
+-            # The envelope and the message's own From/Sender must both be the account's address
++            # The envelope and the message's own From/Sender must be addresses this account may
++            # send from: its own, and the shared mailboxes it was given Send for
++            allowed = {i['email'].lower() for i in self.identities.values()}
+             shown = [a.get('email') or '' for a in (email['sender'] or email['from'] or ())]
+-            if not shown or any(a.lower() != self.email.lower() for a in shown):
+-                sender = shown[0] if shown else ''
+-            if sender.lower() != self.email.lower():
++            if not shown or sender.lower() not in allowed or any(a.lower() not in allowed for a in shown):
+                 notCreated[cid] = {'type': 'forbiddenFrom',
+-                                   'description': 'You can only send as ' + self.email}
++                                   'description': 'You can only send as ' + ', '.join(sorted(allowed))}
+                 continue
+             recipients = [r for r in recipients if r]
+             if not recipients:
+@@ -120,7 +120,7 @@
+             try:
+               await aiosmtplib.send(
+                 bytes(body),
+-                sender=self.email,
++                sender=sender,
+                 recipients=list(recipients),
+                 hostname=self.smtp_host,
+                 port=self.smtp_port,
+diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-proxy/pictures.py /opt/jmap-proxy/pictures.py
+--- jmap-proxy/pictures.py	1969-12-31 19:00:00.000000000 -0500
++++ jmap-proxy/pictures.py	2026-11-29 21:32:55.928721169 -0500
+@@ -0,0 +1,124 @@
++"""Pictures on the web, fetched for MailCraft in the browser.
++
++The address is a message's own choice, so where it leads is checked before going there, at every
++step: only http and https, on their usual ports, to an address of the public internet (never this
++server, its network or a reserved range: the name is looked up here, checked, and the connection
++made to the address that was checked). Redirects are followed by hand, each checked the same way.
++What comes back must say it is an image and is taken up to a size, within a time; no cookies are
++sent or kept, and nothing of who asked goes with the request."""
++import asyncio
++import ipaddress
++import socket
++from urllib.parse import urljoin, urlsplit
++
++import aiohttp
++from aiohttp.abc import AbstractResolver
++
++MAX_BYTES = 8 * 1024 * 1024
++MAX_REDIRECTS = 5
++MAX_URL = 4096
++PATIENCE = 20
++HEADERS = {
++    'User-Agent': 'Mozilla/5.0 (compatible; MailCraft)',
++    'Accept': 'image/png, image/jpeg, image/gif, image/webp, image/*;q=0.5',
++    'Accept-Encoding': 'identity',
++}
++
++
++class Refused(Exception):
++    pass
++
++
++def public(address):
++    try:
++        ip = ipaddress.ip_address(address)
++    except ValueError:
++        return False
++    if ip.version == 6 and ip.ipv4_mapped:
++        ip = ip.ipv4_mapped
++    return ip.is_global and not ip.is_multicast
++
++
++class PublicOnly(AbstractResolver):
++    """Names resolved here, and only to addresses of the public internet."""
++
++    async def resolve(self, host, port=0, family=socket.AF_INET):
++        loop = asyncio.get_running_loop()
++        try:
++            found = await loop.getaddrinfo(host, port, type=socket.SOCK_STREAM, family=socket.AF_UNSPEC)
++        except OSError:
++            raise OSError('no such host')
++        hosts = [{'hostname': host, 'host': info[4][0], 'port': port, 'family': info[0], 'proto': 0, 'flags': socket.AI_NUMERICHOST}
++                 for info in found if public(info[4][0])]
++        if not hosts:
++            raise OSError('not an address of the public internet')
++        return hosts[:4]
++
++    async def close(self):
++        pass
++
++
++def checked(url):
++    if len(url) > MAX_URL:
++        raise Refused('the address is too long')
++    parts = urlsplit(url)
++    if parts.scheme not in ('http', 'https') or not parts.hostname or parts.username or parts.password:
++        raise Refused('not an address of a picture on the web')
++    try:
++        port = parts.port
++    except ValueError:
++        raise Refused('not an address of a picture on the web')
++    if port not in (None, 80, 443):
++        raise Refused('pictures are fetched on the usual ports only')
++    host = parts.hostname
++    try:
++        ipaddress.ip_address(host)
++    except ValueError:
++        if '.' not in host or host.endswith(('.local', '.localhost', '.internal', '.lan', '.home.arpa')):
++            raise Refused('not an address of the public internet')
++    else:
++        # (An address written as numbers skips the look-up: checked here)
++        if not public(host):
++            raise Refused('not an address of the public internet')
++    return url
++
++
++async def fetch(url):
++    """The bytes of the picture at `url` and what kind of image it says it is."""
++    connector = aiohttp.TCPConnector(resolver=PublicOnly(), use_dns_cache=False, limit=4, force_close=True)
++    timeout = aiohttp.ClientTimeout(total=PATIENCE, connect=8, sock_read=10)
++    try:
++        async with aiohttp.ClientSession(connector=connector, timeout=timeout, cookie_jar=aiohttp.DummyCookieJar(),
++                                         headers=HEADERS, trust_env=False, auto_decompress=False) as session:
++            for _ in range(MAX_REDIRECTS + 1):
++                checked(url)
++                async with session.get(url, allow_redirects=False, max_line_size=8190, max_field_size=8190) as res:
++                    if res.status in (301, 302, 303, 307, 308):
++                        to = res.headers.get('Location')
++                        if not to:
++                            raise Refused('the picture could not be found')
++                        url = urljoin(url, to)
++                        continue
++                    if res.status != 200:
++                        raise Refused(f'its server answered {res.status}')
++                    kind = res.headers.get('Content-Type', '').split(';')[0].strip().lower()
++                    if not kind.startswith('image/') or kind == 'image/svg+xml':
++                        raise Refused('what is there is not a picture')
++                    if res.content_length is not None and res.content_length > MAX_BYTES:
++                        raise Refused('the picture is too large')
++                    body = bytearray()
++                    async for chunk in res.content.iter_chunked(65536):
++                        body += chunk
++                        if len(body) > MAX_BYTES:
++                            raise Refused('the picture is too large')
++                    if not body:
++                        raise Refused('the picture is empty')
++                    return bytes(body), kind
++            raise Refused('the picture is passed on too many times')
++    except Refused:
++        raise
++    except asyncio.TimeoutError:
++        raise Refused('its server took too long')
++    except (aiohttp.ClientError, OSError, ValueError) as e:
++        text = str(e)
++        raise Refused(text if 'public internet' in text else 'its server could not be reached')
+diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-proxy/server.py /opt/jmap-proxy/server.py
+--- jmap-proxy/server.py	2026-11-29 03:04:44.000000000 -0500
++++ jmap-proxy/server.py	2026-11-29 21:48:05.323087608 -0500
+@@ -1,5 +1,9 @@
+ import asyncio
++import json
++import logging as log
+ import os
++import re
++from urllib.parse import quote, urlparse
+ 
+ from starlette.applications import Starlette
+ from starlette.middleware import Middleware
+@@ -9,11 +13,27 @@
+ from starlette.routing import Route
+ 
+ from jmap.api import api, CAPABILITIES, JSONResponse
++from jmap.account.imap.imap_utf7 import imap_utf7_decode
+ from user import BasicAuthBackend
++import pictures
+ 
+ BASEURL = os.getenv('BASEURL', 'http://127.0.0.1:8888')
+ 
+ 
++class SharedBy:
++    """/shared/<own address>/...: the mailbox the sign-in names is opened by <own address>,
++    with their password. The same as signing in as "<mailbox>*<own address>"."""
++    def __init__(self, app):
++        self.app = app
++
++    async def __call__(self, scope, receive, send):
++        if scope['type'] == 'http':
++            match = re.match(r'/shared/([^/*:\s]+@[^/*:\s]+)(/.*)$', scope['path'])
++            if match:
++                scope = dict(scope, path=match.group(2), raw_path=match.group(2).encode(), shared_by=match.group(1))
++        await self.app(scope, receive, send)
++
++
+ async def event_stream(request, types, closeafter, ping):
+     while True:
+         if await request.is_disconnected():
+@@ -78,9 +98,23 @@
+     return Response(body, 200, headers=headers)
+ 
+ 
++def public_base(request):
++    """Where this proxy is reached, for the URLs a session names: at the host the request came to
++    (nginx passes it on), over https, under the path BASEURL has. BASEURL itself for a request
++    that names no host that reads as one (a test on the server itself)."""
++    host = request.headers.get('host', '').lower()
++    if re.fullmatch(r'(?=.{1,253}$)[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+', host) \
++            and not re.fullmatch(r'[0-9.]+', host):
++        return 'https://' + host + urlparse(BASEURL).path.rstrip('/')
++    return BASEURL
++
++
+ async def well_known_jmap(request):
+     if not request.user.is_authenticated:
+         return Response('Authentication required', 401, headers={'WWW-Authenticate': 'Basic realm="JMAP"'})
++    base = public_base(request)
++    if request.scope.get('shared_by'):
++        base += '/shared/' + quote(request.scope['shared_by'], safe='@')
+     res = {
+         # Vacation responses are not backed by anything on this server: don't advertise them
+         "capabilities": {name: module.capability
+@@ -93,7 +127,8 @@
+                 "isPersonal": account.is_personal,
+                 "isArchiveUser": False,
+                 "accountCapabilities": account.capabilities,
+-                "isReadOnly": False
++                "isReadOnly": (account.rights not in (None, 'manage') and not account.sent_folder
++                               and 'manage' not in account.folder_rights.values())
+             } for account in request.user.accounts.values()
+         },
+         "primaryAccounts": {
+@@ -101,15 +136,145 @@
+             "urn:ietf:params:jmap:submission": request.user.primary_account_id,
+         },
+         "state": "0",
+-        "apiUrl": BASEURL + "/api/",
+-        "downloadUrl": BASEURL + "/download/{accountId}/{blobId}/{name}?type={type}",
+-        "uploadUrl": BASEURL + "/upload/{accountId}/",
+-        "eventSourceUrl": BASEURL + "/event/"#?types={types}&closeafter={closeafter}&ping={ping}",
++        "apiUrl": base + "/api/",
++        "downloadUrl": base + "/download/{accountId}/{blobId}/{name}?type={type}",
++        "uploadUrl": base + "/upload/{accountId}/",
++        "eventSourceUrl": base + "/event/"#?types={types}&closeafter={closeafter}&ping={ping}",
+     }
+     return JSONResponse(res)
+ 
+ 
++async def shares(request):
++    """The mailboxes shared with who signs in, for MailCraft's sign-in page to open them."""
++    if not request.user.is_authenticated:
++        return Response('Authentication required', 401, headers={'WWW-Authenticate': 'Basic realm="JMAP"'})
++    return JSONResponse({
++        'shared': [{'address': address, 'access': level, 'send': may_send, 'folders': sorted(folders)}
++                   for address, (level, may_send, folders) in sorted(request.user.shares.items())],
++    })
++
++
++SHARE_SOCKET = os.getenv('SHARE_SOCKET', '/run/jmap-share.sock')
++
++
++async def ask_hestia(ask):
++    """One request to the jmap-folder-share helper (it runs Hestia's commands; this proxy can't)."""
++    try:
++        reader, writer = await asyncio.wait_for(asyncio.open_unix_connection(SHARE_SOCKET), 5)
++        writer.write((json.dumps(ask) + '\n').encode())
++        await writer.drain()
++        line = await asyncio.wait_for(reader.readline(), 150)
++        writer.close()
++        return json.loads(line)
++    except Exception:
++        log.exception('The folder sharing helper did not answer')
++        return {'ok': False, 'error': 'folders cannot be shared from here on this server'}
++
++
++async def folder_shares(request):
++    """Who a folder of one's own mailbox is shared with (GET ?mailbox=<its id>), and sharing it
++    (POST {"mailbox", "address", "access": "read" | "manage" | "none"}): for MailCraft's Share Folder."""
++    if not request.user.is_authenticated:
++        return Response('Authentication required', 401, headers={'WWW-Authenticate': 'Basic realm="JMAP"'})
++
++    def refused(text, status=400):
++        return JSONResponse({'error': text}, status_code=status)
++
++    if '*' in request.user.username or request.scope.get('shared_by'):
++        return refused("Only a mailbox's owner shares its folders", 403)
++    account = request.user.accounts[request.user.primary_account_id]
++    owner = request.user.username.lower()
++    body = {}
++    if request.method == 'POST':
++        try:
++            body = await request.json()
++        except ValueError:
++            body = None
++        if not isinstance(body, dict):
++            return refused('not understood')
++    id = body.get('mailbox') if request.method == 'POST' else request.query_params.get('mailbox')
++    await account.sync_mailboxes({'id', 'imapname'})
++    mailbox = account.mailboxes.get(id) if isinstance(id, str) else None
++    if not mailbox or mailbox['deleted']:
++        return refused('The server has no such folder yet. Press Send/Receive and try again.', 404)
++    if mailbox['role'] == 'inbox':
++        return refused("The Inbox isn't shared by itself. The whole mailbox is shared in Hestia.")
++    folder = imap_utf7_decode(mailbox['imapname'].encode())
++
++    if request.method == 'POST':
++        address, access = str(body.get('address', '')).strip().lower(), body.get('access')
++        if '@' not in address:
++            address += '@' + owner.split('@')[1]
++        if address == owner:
++            return refused('That is your own mailbox')
++        done = await ask_hestia({'owner': owner, 'action': 'set', 'folder': folder, 'delegate': address, 'access': access})
++        if not done.get('ok'):
++            return refused(str(done.get('error') or 'it could not be done'))
++    listed = await ask_hestia({'owner': owner, 'action': 'list'})
++    if not listed.get('ok'):
++        return refused(str(listed.get('error') or 'it could not be read'), 502)
++    return JSONResponse({
++        'folder': folder,
++        'shares': [{'address': s['address'], 'access': s['access']} for s in listed.get('shares', []) if s.get('folder') == folder],
++    })
++
++
++async def picture(request):
++    """A picture on the web, for MailCraft in the browser to show (GET ?url=<its address>)."""
++    if not request.user.is_authenticated:
++        return Response('Authentication required', 401, headers={'WWW-Authenticate': 'Basic realm="JMAP"'})
++    try:
++        body, kind = await pictures.fetch(request.query_params.get('url', ''))
++    except pictures.Refused as e:
++        return JSONResponse({'error': str(e)}, status_code=422)
++    # (Bytes for MailCraft to decode, never a page: the browser is told not to make anything else of them)
++    return Response(body, media_type='application/octet-stream', headers={
++        'X-Picture-Type': kind, 'X-Content-Type-Options': 'nosniff', 'Content-Disposition': 'attachment',
++        'Cache-Control': 'private, max-age=86400', 'Content-Security-Policy': "default-src 'none'; sandbox",
++    })
++
++
++# The mailboxes of every mail domain that are listed, written by Hestia's
++# v-rebuild-mail-directory: an address, a tab, the name of whose it is (may be empty)
++DIRECTORY_FILE = os.getenv('DIRECTORY_FILE', '/etc/jmap-proxy/directory')
++_directory = {'as_of': None, 'by_domain': {}}
++
++
++def directory_of(domain):
++    """Who is listed in a mail domain, and a number that changes when the list does."""
++    try:
++        as_of = os.stat(DIRECTORY_FILE).st_mtime_ns
++    except OSError:
++        return [], 0
++    if _directory['as_of'] != as_of:
++        by_domain = {}
++        try:
++            with open(DIRECTORY_FILE, encoding='utf-8', errors='replace') as f:
++                for line in f:
++                    address, _, name = line.rstrip('\r\n').partition('\t')
++                    if address.count('@') == 1:
++                        by_domain.setdefault(address.split('@')[1].lower(), []).append({'name': name.strip(), 'email': address.lower()})
++        except OSError:
++            return [], 0
++        _directory['as_of'], _directory['by_domain'] = as_of, by_domain
++    return _directory['by_domain'].get(domain, []), as_of // 1000000000 % 4000000000
++
++
++async def directory(request):
++    """The contact list of the organisation of who is signed in: the mailboxes of their mail domain."""
++    if not request.user.is_authenticated:
++        return Response('Authentication required', 401, headers={'WWW-Authenticate': 'Basic realm="JMAP"'})
++    login = request.user.username.rpartition('*')[2].lower()
++    domain = login.rpartition('@')[2]
++    people, version = directory_of(domain)
++    return JSONResponse({'domain': domain, 'version': version, 'people': people})
++
++
+ routes = [
++    Route('/shares', shares),
++    Route('/directory', directory),
++    Route('/picture', picture),
++    Route('/folder-shares', folder_shares, methods=["GET", "POST"]),
+     Route('/api/', api, methods=["POST", "GET"]),
+     Route('/event/', event),
+     Route('/upload/{accountId}/', upload, methods=["POST"]),
+@@ -119,6 +284,7 @@
+ ]
+ 
+ middleware = [
++    Middleware(SharedBy),
+     Middleware(CORSMiddleware, allow_origins=[o for o in os.getenv('CORS_ORIGINS', '').split(',') if o], allow_headers=['authorization', 'content-type', 'accept'], allow_methods=['GET', 'POST', 'OPTIONS'], expose_headers=['Retry-After']),
+     Middleware(AuthenticationMiddleware, backend=BasicAuthBackend(),
+                on_error=lambda conn, exc: Response(str(exc), 401, headers={'WWW-Authenticate': 'Basic realm="JMAP"'})),
+diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-proxy/user.py /opt/jmap-proxy/user.py
+--- jmap-proxy/user.py	2026-11-29 13:53:29.000000000 -0500
++++ jmap-proxy/user.py	2026-11-29 18:06:37.108242964 -0500
+@@ -22,15 +22,63 @@
+     log.error(f'JMAP auth log not available, fail2ban sees no failed logins: {e}')
+ 
+ 
++# Who may use whose mailbox, written by Hestia's v-rebuild-mail-account-shares. One share per line:
++# who, whose mailbox, what they may do in it (read, manage or none), may they send as it (yes or no)
++SHARES_FILE = os.getenv('SHARES_FILE', '/etc/jmap-proxy/shares')
++
++
++def shares_changed():
++    try:
++        return os.stat(SHARES_FILE).st_mtime_ns
++    except OSError:
++        return 0
++
++
++def shares_of(address):
++    """The other mailboxes an address was given: {address: (level, may send, folders)}.
++    The level is of the whole mailbox ('none' when only folders of it were given), and
++    `folders` those given by themselves: {folder: level}."""
++    found = {}
++    try:
++        with open(SHARES_FILE) as f:
++            for line in f:
++                part = line.rstrip('\r\n').split(None, 4)
++                if len(part) < 4 or part[0].lower() != address.lower():
++                    continue
++                share = found.setdefault(part[1].lower(), ['none', False, {}])
++                if len(part) == 5 and part[3] == 'folder':
++                    if part[2] in ('read', 'manage'):
++                        share[2][part[4]] = part[2]
++                elif len(part) == 4 and part[2] in ('read', 'manage', 'none'):
++                    share[0], share[1] = part[2], part[3] == 'yes'
++    except OSError:
++        pass
++    return {owner: tuple(share) for owner, share in found.items()}
++
++
+ class User(BaseUser):
+     """
+     User is person with credentials.
+-    User can have access to multiple (shared) accounts.
+-    User has one personal account.
++    User has one account per sign-in: their own mailbox, or, signing in as
++    "<shared address>*<own address>" with their own password, a mailbox shared with them.
+     """
+     def __init__(self, username: str, password: str, loop=None) -> None:
+         self.username = username
+-        account = UserAccount(username, password, loop=loop)
++        owner, shared, login = username.rpartition('*')
++        self.shares = shares_of(login)
++        self.shares_as_of = shares_changed()
++        self.denied = False
++        if shared:
++            level, may_send, folders = self.shares.get(owner.lower(), ('none', False, {}))
++            if level in ('read', 'manage') or may_send or folders:
++                account = UserAccount(login, password, shared=(owner.lower(), level, may_send, folders), loop=loop)
++            else:
++                # Not theirs to open. The password is still checked, so wrong ones count (fail2ban)
++                self.denied = True
++                account = UserAccount(login, password, loop=loop)
++        else:
++            account = UserAccount(username, password, loop=loop,
++                                  send_as=[address for address, share in self.shares.items() if share[1]])
+         self.accounts = {account.id: account}
+         self.primary_account_id = account.id
+         self.sessionState = '0'
+@@ -80,9 +128,14 @@
+         except (ValueError, UnicodeDecodeError, binascii.Error) as exc:
+             raise AuthenticationError('Invalid basic auth credentials')
+ 
++        shared_by = request.scope.get('shared_by')
++        if shared_by and '*' not in decoded.partition(":")[0]:
++            # /shared/<own address>/: the user name is the shared mailbox's address
++            decoded = decoded.partition(":")[0] + '*' + shared_by + ':' + decoded.partition(":")[2]
+         key = hashlib.sha256(decoded.encode()).hexdigest()
+         cached = self.users.get(key)
+-        if cached and time.monotonic() - cached[1] < 600:
++        # (A change to the shares takes effect at once, not when the sign-in is next checked)
++        if cached and time.monotonic() - cached[1] < 600 and cached[0].shares_as_of == shares_changed():
+             return AuthCredentials(["authenticated"]), cached[0]
+         if cached:
+             self.users.pop(key, None)
+@@ -102,6 +155,9 @@
+             await user.close()
+             log.exception(f'JMAP login for {username[:200]!r} failed on the server side')
+             raise
++        if user.denied:
++            await user.close()
++            raise AuthenticationError('This mailbox is not shared with you')
+         if len(self.users) >= 200:
+             _, (old, _) = self.users.popitem()
+             await old.close()

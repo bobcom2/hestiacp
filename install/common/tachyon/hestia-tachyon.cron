@@ -1,0 +1,8 @@
+# Tachyon webmail for HestiaCP. Installed as /etc/cron.d/hestia-tachyon
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+MAILTO=""
+# Re-check the Hestia patches before Hestia's Let's Encrypt renewal (03:01)
+50 2 * * * root /usr/local/sbin/hestia-tachyon-guard --quiet
+# Install new Tachyon releases (backup + automatic rollback on failure)
+30 4 * * * root /usr/local/sbin/tachyon-autoupdate > /dev/null 2>&1

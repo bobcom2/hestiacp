@@ -82,6 +82,12 @@ accounts=$(wc -l $USER_DATA/mail/$domain.conf | cut -f 1 -d ' ')
 decrease_user_value "$user" '$U_MAIL_ACCOUNTS'
 update_object_value 'mail' 'DOMAIN' "$domain" '$ACCOUNTS' "$accounts"
 
+# Dropping what the account shared and was given (v-add-mail-account-share), so that a new
+# account of the same name doesn't inherit it
+if [ -x "$BIN/v-rebuild-mail-account-shares" ]; then
+	$BIN/v-rebuild-mail-account-shares "$user" "$domain" > /dev/null 2>&1
+fi
+
 # Logging
 $BIN/v-log-action "$user" "Info" "Mail" "Mail account removed (User: $account@$domain)."
 log_event "$OK" "$ARGUMENTS"

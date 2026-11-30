@@ -296,6 +296,28 @@ if (!empty($_POST["ok_acc"]) && $read_only !== true) {
 		);
 		check_return_code($return_var, $output);
 		unset($output);
+		// Whose mailbox it is, for the organisation's contact list (it is listed there either way)
+		if ($return_var == 0) {
+			exec(
+				HESTIA_CMD .
+					"v-change-mail-account-name " .
+					$user .
+					" " .
+					$v_domain .
+					" " .
+					$v_account .
+					" " .
+					quoteshellarg(trim((string) ($_POST["v_name"] ?? ""))) .
+					" yes " .
+					(empty($_POST["v_from_name"]) || trim((string) ($_POST["v_name"] ?? "")) === "" ? "no" : "yes"),
+				$output,
+				$name_return_var,
+			);
+			if ($name_return_var != 0) {
+				check_return_code($name_return_var, $output);
+			}
+			unset($output);
+		}
 		if (file_exists($v_password)) {
 			unlink($v_password);
 		}

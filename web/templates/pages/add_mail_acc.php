@@ -43,6 +43,16 @@
 						<input type="text" class="form-control js-account-input" name="v_account" id="v_account" value="<?= tohtml(trim($v_account, "'")) ?>" required>
 					</div>
 					<div class="u-mb10">
+						<label for="v_name" class="form-label">
+							<?= tohtml( _("Name")) ?> <span class="optional">(<?= tohtml( _("whose mailbox it is, in the organization's contact list")) ?>)</span>
+						</label>
+						<input type="text" class="form-control" name="v_name" id="v_name" maxlength="100" value="<?= tohtml(empty($_SESSION["ok_msg"]) ? ($_POST["v_name"] ?? "") : "") ?>">
+					</div>
+					<div class="form-check u-mb10">
+						<input class="form-check-input" type="checkbox" name="v_from_name" id="v_from_name" <?php if (empty($_POST) || !empty($_POST["v_from_name"])) echo "checked"; ?>>
+						<label for="v_from_name"><?= tohtml( _("Send mail under this name (the From name, in MailCraft)")) ?></label>
+					</div>
+					<div class="u-mb10">
 						<label for="v_password" class="form-label">
 							<?= tohtml( _("Password")) ?>
 							<button type="button" title="<?= tohtml( _("Generate")) ?>" class="u-unstyled-button u-ml5 js-generate-password">

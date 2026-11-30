@@ -1,0 +1,135 @@
+#!/bin/bash
+# tachyon-autoupdate: install a new Tachyon webmail release when one is out.
+#
+# 1. Asks GitHub for the latest release of kimusan/Tachyon.
+# 2. If it is newer than the installed version: backs up /var/lib/tachyon,
+#    updates it with v-add-sys-tachyon (settings/contacts in data/ are kept),
+#    then checks that the new version renders a page, both through PHP and over
+#    HTTPS on a webmail domain.
+# 3. If the check fails, the backup is restored, so webmail keeps working.
+# The Hestia admin user gets a panel notification either way.
+#
+# Run daily by /etc/cron.d/hestia-tachyon. Log: /var/log/hestia-tachyon.log
+#
+# Usage: tachyon-autoupdate [--check]   (--check: only report, change nothing)
+
+HESTIA=/usr/local/hestia
+BIN=$HESTIA/bin
+TC_DIR=/var/lib/tachyon
+BACKUP_DIR=/var/backups/tachyon
+KEEP_BACKUPS=3
+LOG=/var/log/hestia-tachyon.log
+API=https://api.github.com/repos/kimusan/Tachyon/releases/latest
+# Testing only: TACHYON_FAKE_LATEST=x.y.z pretends that release exists;
+# TACHYON_REINSTALL=1 makes v-add-sys-tachyon reinstall even the same version.
+FAKE_LATEST=${TACHYON_FAKE_LATEST:-}
+ADD_MODE=""
+[ "${TACHYON_REINSTALL:-}" = "1" ] && ADD_MODE="force"
+
+log() { echo "$(date '+%F %T') update: $*" | tee -a "$LOG"; }
+notify_admin() { "$BIN/v-add-user-notification" admin "Tachyon webmail" "$1" > /dev/null 2>&1; }
+installed_version() { ls -1 "$TC_DIR/tachyon/v" 2> /dev/null | sort -V | tail -n1; }
+version_gt() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n1)" = "$1" ]; }
+
+[ "$(id -u)" = "0" ] || { echo "ERROR: must run as root"; exit 10; }
+[ -f "$TC_DIR/index.php" ] || { log "Tachyon is not installed, nothing to do"; exit 0; }
+
+# Only one run at a time
+exec 9> /run/tachyon-autoupdate.lock
+flock -n 9 || { log "another run is in progress"; exit 0; }
+
+current=$(installed_version)
+latest=$(curl -fsSL --max-time 30 -H "Accept: application/vnd.github+json" "$API" \
+	| sed -n 's/^ *"tag_name": *"v\{0,1\}\([^"]*\)".*/\1/p' | head -n1)
+[ -n "$FAKE_LATEST" ] && latest=$FAKE_LATEST
+
+if [ -z "$latest" ] || ! [[ "$latest" =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
+	log "ERROR: could not read the latest release from GitHub (got '$latest')"
+	exit 1
+fi
+if ! version_gt "$latest" "$current"; then
+	log "up to date ($current)"
+	exit 0
+fi
+log "new release available: $current -> $latest"
+[ "$1" = "--check" ] && exit 0
+
+# Make sure the Hestia patches are in place before touching anything
+[ -x /usr/local/sbin/hestia-tachyon-guard ] && /usr/local/sbin/hestia-tachyon-guard --quiet
+
+# PHP binary of the www pool that serves webmail
+php_v=$(ls -1 /etc/php/*/fpm/pool.d/www.conf 2> /dev/null | head -n1 | cut -d / -f 4)
+PHP_BIN=/usr/bin/php$php_v
+[ -x "$PHP_BIN" ] || PHP_BIN=php
+
+# Render the login page as the webmail user; succeed if it comes from version $1
+render_ok() {
+	(cd /tmp && sudo -u hestiamail env REQUEST_METHOD=GET HTTP_HOST=localhost REQUEST_URI=/ \
+		"$PHP_BIN" "$TC_DIR/index.php" 2> /dev/null) | grep -q "tachyon/v/$1/static"
+}
+
+# Fetch one Tachyon webmail site over HTTPS through the local web server
+https_ok() {
+	local conf user domain alias ip host
+	alias=$(sed -n "s/^WEBMAIL_ALIAS='\(.*\)'$/\1/p" "$HESTIA/conf/hestia.conf")
+	for conf in "$HESTIA"/data/users/*/mail.conf; do
+		domain=$(grep "WEBMAIL='tachyon'" "$conf" 2> /dev/null | grep "SSL='yes'" | sed -n "s/^DOMAIN='\([^']*\)'.*/\1/p" | head -n1)
+		[ -n "$domain" ] && break
+	done
+	[ -n "$domain" ] || return 0 # no HTTPS Tachyon domain to test
+	host="${alias:-webmail}.$domain"
+	ip=$(grep -h -m1 -o 'listen *[0-9.]*:' "/etc/nginx/conf.d/domains/$host.ssl.conf" 2> /dev/null | grep -o '[0-9.]*' | head -n1)
+	[ -n "$ip" ] || ip=127.0.0.1
+	curl -sk --max-time 20 --resolve "$host:443:$ip" "https://$host/" | grep -q "tachyon/v/$1/static"
+}
+
+# Backup
+mkdir -p "$BACKUP_DIR"
+chmod 700 "$BACKUP_DIR"
+backup="$BACKUP_DIR/tachyon-$current-$(date +%Y%m%d-%H%M%S).tar.gz"
+if ! tar -czf "$backup" -C "$(dirname "$TC_DIR")" "$(basename "$TC_DIR")"; then
+	log "ERROR: backup failed, update aborted"
+	rm -f "$backup"
+	exit 1
+fi
+log "backup saved: $backup"
+
+rollback() {
+	log "ERROR: $1 - rolling back to $current"
+	rm -rf "$TC_DIR"
+	tar -xzf "$backup" -C "$(dirname "$TC_DIR")"
+	if render_ok "$current"; then
+		log "rollback to $current done"
+		notify_admin "Updating Tachyon webmail to $latest failed ($1). Version $current was restored. See $LOG."
+	else
+		log "ERROR: rollback check failed too; backup is $backup"
+		notify_admin "Updating Tachyon webmail to $latest failed and the rollback check failed too. Webmail may be down. Backup: $backup"
+	fi
+	exit 1
+}
+
+# Update
+if ! out=$("$BIN/v-add-sys-tachyon" $ADD_MODE 2>&1); then
+	echo "$out" >> "$LOG"
+	rollback "v-add-sys-tachyon failed"
+fi
+echo "$out" >> "$LOG"
+new=$(installed_version)
+chown -R hestiamail:www-data "$TC_DIR"
+chmod 750 "$TC_DIR"
+chmod 700 "$TC_DIR/data"
+
+render_ok "$new" || rollback "new version does not render through PHP"
+https_ok "$new" || rollback "webmail does not load over HTTPS"
+
+# Remove the code of older versions so it can no longer be reached over the web
+for v in "$TC_DIR"/tachyon/v/*; do
+	[ "$(basename "$v")" = "$new" ] || rm -rf "$v"
+done
+
+# Keep only the newest backups
+ls -1t "$BACKUP_DIR"/tachyon-*.tar.gz 2> /dev/null | tail -n +$((KEEP_BACKUPS + 1)) | xargs -r rm -f
+
+log "updated Tachyon $current -> $new"
+notify_admin "Tachyon webmail was updated from $current to $new."
+exit 0

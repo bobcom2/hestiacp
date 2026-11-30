@@ -1,0 +1,168 @@
+#!/bin/bash
+# info: Install Tachyon webmail client
+# options: [MODE]
+#
+# example: v-add-sys-tachyon
+#
+# This function installs the Tachyon webmail client (https://tachyonmail.app),
+# a SnappyMail successor. Running it again when Tachyon is already installed
+# updates the code to the latest release and keeps data/ intact.
+
+#----------------------------------------------------------#
+#                Variables & Functions                     #
+#----------------------------------------------------------#
+
+# Includes
+# shellcheck source=/etc/hestiacp/hestia.conf
+source /etc/hestiacp/hestia.conf
+# shellcheck source=/usr/local/hestia/func/main.sh
+source $HESTIA/func/main.sh
+# load config file
+source_conf "$HESTIA/conf/hestia.conf"
+
+MODE=$1
+UPDATE="no"
+
+TC_FILE="tachyon-latest.tar.gz"
+TC_URL="https://github.com/kimusan/Tachyon/releases/latest/download/${TC_FILE}"
+
+# Folder paths
+TC_INSTALL_DIR="/var/lib/tachyon"
+
+# Print the newest code version shipped in a Tachyon tree (tachyon/v/<version>)
+tachyon_version() {
+	ls -1 "$1/tachyon/v" 2> /dev/null | sort -V | tail -n1
+}
+
+#----------------------------------------------------------#
+#                    Verifications                         #
+#----------------------------------------------------------#
+
+# Checking root permissions
+if [ "x$(id -u)" != 'x0' ]; then
+	echo "ERROR: v-add-sys-tachyon can only be executed by the root user"
+	exit 10
+fi
+
+# Ensure that $HESTIA (/usr/local/hestia/) and other variables are valid.
+if [ -z "$HESTIA" ]; then
+	HESTIA="/usr/local/hestia"
+fi
+
+if [ -z "$HOMEDIR" ] || [ -z "$HESTIA_INSTALL_DIR" ]; then
+	echo "ERROR: Environment variables not present, installation aborted."
+	exit 2
+fi
+
+if [ -z "$IMAP_SYSTEM" ]; then
+	echo "ERROR: No IMAP server configured (IMAP_SYSTEM is empty). Installation aborted."
+	exit 2
+fi
+
+# Webmail is served by the Hestia "www" PHP-FPM pool (/run/php/www.sock).
+# Tachyon supports PHP 8.2 - 8.4; warn if the pool runs something else.
+pool_conf=$(ls -1 /etc/php/*/fpm/pool.d/www.conf 2> /dev/null | head -n1)
+php_v=$(echo "$pool_conf" | cut -d / -f 4)
+if [ -z "$php_v" ]; then
+	echo "ERROR: Could not find the Hestia www PHP-FPM pool. Installation aborted."
+	exit 2
+fi
+if ! version_ge "$php_v" "8.2"; then
+	echo "ERROR: The www PHP-FPM pool runs PHP $php_v; Tachyon needs PHP 8.2 or newer."
+	exit 2
+fi
+if version_ge "$php_v" "8.5"; then
+	echo "WARNING: The www PHP-FPM pool runs PHP $php_v; Tachyon officially supports PHP 8.2 - 8.4."
+fi
+PHP_BIN="/usr/bin/php$php_v"
+[ -x "$PHP_BIN" ] || PHP_BIN="php"
+
+if [ -f "$TC_INSTALL_DIR/index.php" ]; then
+	UPDATE="yes"
+fi
+
+# Perform verification if read-only mode is enabled
+check_hestia_demo_mode
+
+#----------------------------------------------------------#
+#                       Action                             #
+#----------------------------------------------------------#
+
+tmp_dir=$(mktemp -d)
+trap 'rm -rf "$tmp_dir"' EXIT
+
+wget "$TC_URL" --timeout=60 --tries=2 --retry-connrefused --quiet -O "$tmp_dir/$TC_FILE"
+if [ ! -s "$tmp_dir/$TC_FILE" ]; then
+	echo "ERROR: Download of $TC_URL failed, installation aborted."
+	exit 2
+fi
+
+mkdir "$tmp_dir/src"
+if ! tar -xzf "$tmp_dir/$TC_FILE" -C "$tmp_dir/src"; then
+	echo "ERROR: Could not extract $TC_FILE, installation aborted."
+	exit 2
+fi
+new_version=$(tachyon_version "$tmp_dir/src")
+if [ ! -f "$tmp_dir/src/index.php" ] || [ -z "$new_version" ]; then
+	echo "ERROR: Unexpected archive layout (missing index.php or tachyon/v/), installation aborted."
+	exit 2
+fi
+
+if [ "$UPDATE" = "no" ]; then
+	rm -rf "$TC_INSTALL_DIR"
+	mkdir -p "$TC_INSTALL_DIR"
+	cp -a "$tmp_dir/src/." "$TC_INSTALL_DIR/"
+
+	key=$(openssl rand -hex 4)
+	suffix=$(openssl rand -hex 4)
+	admin_password=$(generate_password)
+
+	(
+		umask 077
+		echo "Username: admin_$key" > ~/.tachyon
+		echo "Password: $admin_password" >> ~/.tachyon
+		echo "Admin Panel key: admin_$suffix" >> ~/.tachyon
+	)
+
+	mkdir -p "$TC_INSTALL_DIR/data/_data_/_default_/cache/"
+
+	# Initial configuration (admin login, plugins, IMAP/SMTP short login)
+	"$PHP_BIN" -f "$HESTIA_COMMON_DIR/tachyon/install.php" "admin_$key" "admin_$suffix" "$admin_password" "$BACKEND_PORT"
+
+	# Add robots.txt
+	echo "User-agent: *" > "$TC_INSTALL_DIR/robots.txt"
+	echo "Disallow: /" >> "$TC_INSTALL_DIR/robots.txt"
+
+	# Add tachyon to the list of webmail clients (keep existing default first)
+	if [ -z "$(grep WEBMAIL_SYSTEM $HESTIA/conf/hestia.conf)" ] || [ -z "$WEBMAIL_SYSTEM" ]; then
+		$BIN/v-change-sys-config-value 'WEBMAIL_SYSTEM' 'tachyon'
+	elif [ -z "$(echo "$WEBMAIL_SYSTEM" | grep -w 'tachyon')" ]; then
+		$BIN/v-change-sys-config-value 'WEBMAIL_SYSTEM' "$WEBMAIL_SYSTEM,tachyon"
+	fi
+else
+	old_version=$(tachyon_version "$TC_INSTALL_DIR")
+	if [ "$old_version" = "$new_version" ] && [ "$MODE" != "force" ]; then
+		echo "Error: Installed version ($old_version) is equal to the available version ($new_version)"
+		exit 2
+	fi
+	# Copy new code over the old; existing data/_data_ (settings, contacts) is kept
+	cp -a "$tmp_dir/src/." "$TC_INSTALL_DIR/"
+fi
+
+# Webmail runs as hestiamail in the www pool
+chown -R hestiamail:www-data "$TC_INSTALL_DIR/"
+chmod 750 "$TC_INSTALL_DIR"
+
+version=$(tachyon_version "$TC_INSTALL_DIR")
+
+#----------------------------------------------------------#
+#                       Hestia                             #
+#----------------------------------------------------------#
+
+if [ "$UPDATE" = "yes" ]; then
+	$BIN/v-log-action "system" "Info" "Plugins" "Tachyon updated (Version: $version)."
+else
+	$BIN/v-log-action "system" "Info" "Plugins" "Tachyon enabled (Version: $version)."
+	echo "Tachyon $version installed. Admin credentials saved in ~/.tachyon"
+fi
+log_event "$OK" "$ARGUMENTS"

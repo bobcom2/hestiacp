@@ -1,0 +1,94 @@
+# MailCraft webmail and mailbox sharing for HestiaCP
+
+This fork of HestiaCP 1.10.10 adds two things to the mail side of the panel:
+
+- **MailCraft as a webmail client.** [MailCraft](https://github.com/UCSLabs/mailcraft) runs in the
+  browser and talks JMAP, so it is served together with a small JMAP-to-IMAP proxy. Once added, a
+  mail domain can pick it under *Mail › edit domain › Webmail Client*, and `webmail.<domain>` opens it.
+- **Shared mailboxes, shared folders and an organization contact list**, managed from the panel's
+  mail account pages and usable from MailCraft.
+
+It was built and tested on one server (Ubuntu, HestiaCP 1.10.10, Dovecot 2.3, Exim 4.95, nginx in
+front of Apache). **There is no one-step installer yet**: the files here are the pieces, as they run
+on that server. Treat a second server as a test.
+
+## What is in the panel
+
+| Where | What |
+| --- | --- |
+| Add / Edit Mail Account | **Name** of the mailbox's owner, **Show in the organization's contact list**, **Send mail under this name** |
+| Edit Mail Account › Shared with | Give another account of the domain *Read only* or *Read and manage*, and *Send as* |
+| Edit Mail Account › Shared folders | Share one folder (and what is in it) with another account; make a new folder |
+| Edit Mail Domain › Webmail Client | `mailcraft`, after `v-add-sys-mailcraft` |
+
+## Commands (`bin/`)
+
+| Command | Does |
+| --- | --- |
+| `v-add-mail-account-share`, `v-delete-mail-account-share`, `v-list-mail-account-shares` | Share a whole mailbox (read, manage, send) |
+| `v-add-mail-account-folder-share`, `v-delete-mail-account-folder-share`, `v-list-mail-account-folder-shares` | Share a single folder |
+| `v-add-mail-account-folder` | Make a folder in a mailbox on the server |
+| `v-rebuild-mail-account-shares` | Apply the shares: Dovecot ACLs, the proxy's list, the virtual mailboxes |
+| `v-change-mail-account-name`, `v-list-mail-account-name`, `v-rebuild-mail-directory` | Owner's name, contact list, From name |
+| `v-add-sys-mailcraft`, `v-delete-sys-mailcraft` | MailCraft among the webmail clients |
+| `v-add-sys-tachyon`, `v-delete-sys-tachyon` | The Tachyon webmail client (separate from the above) |
+
+Sharing works between accounts of the same mail domain. The Inbox is not shared by itself: Dovecot
+gives what is granted on the Inbox to every folder without a list of its own
+(`acl_defaults_from_inbox`), so the whole mailbox would come with it.
+
+## The pieces in this directory
+
+| File | Goes to | For |
+| --- | --- | --- |
+| `dovecot-00-shared-mailboxes-plugins.conf`, `dovecot-99-shared-mailboxes.conf` | `/etc/dovecot/conf.d/` | ACL plugin and the `shared/` namespace |
+| `dovecot-virtual-All` | `/etc/dovecot/virtual/All/dovecot-virtual` | The proxy's view of a mailbox, without other people's |
+| `jmap-proxy-hestia.patch`, then `jmap-proxy-shared-mailboxes.patch` | the JMAP proxy's source | Sign-in, limits, sharing, pictures, contact list (see below) |
+| `jmap-proxy.service.d-auth-log.conf`, `logrotate-jmap-proxy` | systemd drop-in, logrotate | The proxy's log of wrong passwords |
+| `fail2ban-*` | `/etc/fail2ban/` | Bans after wrong passwords at the proxy |
+| `nginx.conf.d-jmap-proxy.conf` | `/etc/nginx/conf.d/jmap-proxy.conf` | Rate limit, ban list and cache rules the mail templates use |
+| `jmap-folder-share`, `jmap-share.socket`, `jmap-share@.service` | `/usr/local/sbin/`, systemd | Lets a mailbox owner share a folder from MailCraft (the proxy has no rights of its own) |
+| `mailcraft-account.js`, `mailcraft-index.html` | `/opt/mailcraft-web/` | MailCraft's page: sign-in, sharing, folders, pictures, contact list, storage |
+| `mailcraft-hestia.patch` | MailCraft's source | The changes MailCraft itself needs (see below) |
+| `hestia-mail-shares/` | `/opt/hestia-mail-shares/` | Keeps all of this in place across HestiaCP's own updates |
+
+### The JMAP proxy
+
+A Python (asyncio) JMAP server over IMAP and SMTP, MIT licensed (copyright 2020 Ringier Axel
+Springer SK). It is not included; the two patches are applied to its source in order. It runs as
+its own user behind nginx (`/jmap/`), with `BASEURL=https://webmail.<a domain>/jmap` as a fallback;
+requests are answered for whichever `webmail.<domain>` they came to.
+
+### MailCraft
+
+MailCraft is not included either. `mailcraft-hestia.patch` applies to
+[UCSLabs/mailcraft](https://github.com/UCSLabs/mailcraft) at commit `d64ba11` (0.15.0), built with
+`trunk build --release` in `apps/mailcraft-web`. The built page then gets `mailcraft-account.js`
+loaded before the program, which waits for `window.mailcraftSignedIn` (see `mailcraft-index.html`).
+The patch adds: Share Folder (Folder tab), shared-folder mailboxes that list only what was shared,
+pictures on the web through the server, the organization's Address Book and Check Names, the From
+name from the panel, Internal and Confidential tags, and a Confidential toggle when writing.
+
+### Staying in place across HestiaCP updates
+
+An update of the `hestia` package puts its own panel files and `v-delete-mail-account` back.
+`hestia-mail-shares/reapply.py` restores the additions (an apt hook after every package
+installation, and a timer every two minutes), from the copies it keeps:
+
+```
+/opt/hestia-mail-shares/reapply.py --status
+```
+
+When a newer HestiaCP has changed a page so that an addition no longer fits, the page is left as
+HestiaCP has it and the log (`/var/log/hestia-mail-shares.log`) says so.
+
+`hestia-mail-shares/exim-internal.py` adds rules to Exim that mark mail a signed-in mailbox sent
+from its own domain (`X-Hestia-Internal`) and remove that mark from all other mail; MailCraft's
+Internal tag relies on it.
+
+## Limits to know
+
+- Send-as is enforced by the JMAP proxy, not by Exim: another mail program signed in to the same
+  server is not held to it.
+- The Internal tag says who sent a message, not that the server checked SPF or DMARC.
+- Confidential is a label (the `Sensitivity` header). It does not encrypt anything.

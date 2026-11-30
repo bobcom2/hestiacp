@@ -1,0 +1,3 @@
+// Re-apply the Tachyon webmail patches after any package run (e.g. a HestiaCP update).
+// Installed as /etc/apt/apt.conf.d/99hestia-tachyon
+DPkg::Post-Invoke { "if [ -x /usr/local/sbin/hestia-tachyon-guard ]; then /usr/local/sbin/hestia-tachyon-guard --quiet || true; fi"; };
