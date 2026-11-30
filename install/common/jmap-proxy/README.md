@@ -22,6 +22,7 @@ on that server. Treat a second server as a test.
 | Edit Mail Domain › Webmail Client | `mailcraft`, after `v-add-sys-mailcraft` |
 | Server settings › Mail | **Allow personal accounts in MailCraft**, for the whole server (administrators) |
 | Edit User, Edit Mail Domain, Edit Mail Account | **Personal accounts in MailCraft**: Default (what the level above says), Allowed or Not allowed (administrators) |
+| SECURITY (main menu, where CrowdSec is installed) | CrowdSec bans, alerts, allowlist and status (administrators); alerts, bans and a per-domain web firewall for one's own domains (every user) |
 
 ## Commands (`bin/`)
 
@@ -33,6 +34,10 @@ on that server. Treat a second server as a test.
 | `v-rebuild-mail-account-shares` | Apply the shares: Dovecot ACLs, the proxy's list, the virtual mailboxes |
 | `v-change-mail-account-name`, `v-list-mail-account-name`, `v-rebuild-mail-directory` | Owner's name, contact list, From name |
 | `v-add-sys-mailcraft`, `v-delete-sys-mailcraft` | MailCraft among the webmail clients |
+| `v-list-crowdsec-decisions`, `v-add-crowdsec-decision`, `v-delete-crowdsec-decision`, `v-list-crowdsec-ip` | CrowdSec bans: list (all, or those on a user's domains), ban, unban, look up one IP |
+| `v-list-crowdsec-alerts`, `v-list-crowdsec-status` | CrowdSec alerts (all, or on a user's domains) and its status |
+| `v-list-crowdsec-allowlist`, `v-add-crowdsec-allowlist`, `v-delete-crowdsec-allowlist` | The server's CrowdSec allowlist (`hestia`) |
+| `v-list-web-firewall`, `v-add-web-firewall-rule`, `v-delete-web-firewall-rule`, `v-rebuild-web-firewall` | A user's block and allow lists per web domain, applied in nginx |
 | `v-change-mailcraft-accounts`, `v-list-mailcraft-accounts`, `v-rebuild-mailcraft-accounts` | Personal accounts in MailCraft: allowed or not, for the server, a user, a mail domain or a mailbox |
 | `v-add-sys-tachyon`, `v-delete-sys-tachyon` | The Tachyon webmail client (separate from the above) |
 
@@ -52,6 +57,24 @@ JMAP account of its owner's, at `/jmap/relay/<own address>/`.
 is said for a mailbox comes before its mail domain's, that before its user's, that before the
 server's, and with nothing said they are off. `v-rebuild-mailcraft-accounts` writes the proxy's copy
 (`/etc/jmap-proxy/relay-policy`).
+
+## CrowdSec in the panel
+
+Where CrowdSec is installed (`cscli`), the panel has a **SECURITY** menu (`/list/crowdsec/`) for every user.
+
+- Administrators: CrowdSec's active bans (unban, or ban an IP or range for a time), the alerts of the last
+  7 days with the domain they hit, the server's allowlist, and the status of CrowdSec, its bouncers and
+  collections. Banning the server's own addresses, private ranges or Cloudflare's ranges is refused.
+- Every user, for their own web domains only: the alerts and bans on them, and a block list and an allow
+  list per domain. Those are applied in nginx to that domain alone, with the visitor's real address (behind
+  Cloudflare too); an allow entry is an exception within the user's own block ranges and never lifts a
+  CrowdSec ban. A user whose own address CrowdSec banned (by a scenario, not by an administrator) can lift
+  that ban from the page.
+
+The per-domain lists are `geo` variables in `/etc/nginx/conf.d/hestia-web-firewall.conf` and an
+`if (...) { return 403; }` in each domain's `nginx.conf_hcpfirewall.conf`: no `allow`/`deny` at server
+level, which would stop the http-level deny list of CrowdSec's nginx bouncer from applying to that domain.
+Mail is not split per domain: all mail domains share the same ports.
 
 ## The pieces in this directory
 
@@ -104,6 +127,8 @@ Internal tag relies on it.
 
 ## Limits to know
 
+- CrowdSec's own bans apply to the whole server. A user's per-domain lists don't reach mail, and the panel
+  page reads CrowdSec at each visit (alerts: the newest 300 of 7 days).
 - Personal accounts are mailboxes at other providers that this server signs in to for their
   owner (IMAP and SMTP, always encrypted, to public addresses only). They are off until an
   administrator allows them. Each account's password is kept on the server, sealed with a key

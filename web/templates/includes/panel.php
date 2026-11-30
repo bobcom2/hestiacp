@@ -464,6 +464,22 @@
 					<?php } ?>
 				<?php } ?>
 
+				<!-- Security tab (CrowdSec) -->
+				<?php if (file_exists("/usr/bin/cscli")) { ?>
+					<li class="main-menu-item">
+						<a class="main-menu-item-link <?php if ($TAB == "CROWDSEC") {
+							echo "active";
+						} ?>" href="/list/crowdsec/" title="<?= _("Firewall") ?>">
+							<p class="main-menu-item-label"><?= _("SECURITY") ?><i class="fas fa-shield-halved"></i></p>
+							<ul class="main-menu-stats">
+								<li>
+									<?= _("Firewall") ?>
+								</li>
+							</ul>
+						</a>
+					</li>
+				<?php } ?>
+
 			</ul>
 		</div>
 	</nav>
