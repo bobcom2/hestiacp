@@ -1,3 +1,14 @@
+> **This is a fork of [HestiaCP](https://github.com/hestiacp/hestiacp) 1.10.10, not the official project.**
+> The branch `mailcraft-sharing` adds, on the mail side of the panel:
+>
+> - [MailCraft](https://github.com/UCSLabs/mailcraft) as a webmail client (`v-add-sys-mailcraft`), served with a JMAP-to-IMAP proxy at `webmail.<domain>`;
+> - shared mailboxes and shared single folders between the accounts of a mail domain (read, manage, send as);
+> - the owner's name of a mail account: an organization contact list, and optionally the From name.
+>
+> What was added and its limits: [install/common/jmap-proxy/README.md](install/common/jmap-proxy/README.md).
+> To install it on a server, use the kit: [bobcom2/hestia-mailcraft](https://github.com/bobcom2/hestia-mailcraft).
+> Everything below is HestiaCP's own README.
+
 <h1 align="center"><a href="https://www.hestiacp.com/">Hestia Control Panel</a></h1>
 
 ![HestiaCP Web Interface screenshot](https://storage.hestiacp.com/hestiascreen.png)
