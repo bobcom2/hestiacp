@@ -150,6 +150,25 @@ if (!empty($_POST["save"]) && $read_only !== true) {
 	// Check token
 	verify_csrf($_POST);
 
+	// Personal accounts in MailCraft, for the user's mail domains
+	if (
+		$_SESSION["userContext"] === "admin" &&
+		in_array($_POST["v_mailcraft_accounts"] ?? "", ["default", "yes", "no"], true)
+	) {
+		exec(HESTIA_CMD . "v-list-mailcraft-accounts " . quoteshellarg(trim($v_username, "'")), $output, $return_var);
+		$mailcraft_accounts = explode(" ", trim($output[0] ?? ""))[0];
+		unset($output);
+		if ($return_var == 0 && $mailcraft_accounts !== $_POST["v_mailcraft_accounts"]) {
+			exec(
+				HESTIA_CMD . "v-change-mailcraft-accounts " . quoteshellarg($_POST["v_mailcraft_accounts"]) . " " . quoteshellarg(trim($v_username, "'")),
+				$output,
+				$return_var,
+			);
+			check_return_code($return_var, $output);
+			unset($output);
+		}
+	}
+
 	// A non-ROOT_USER admin must never modify the ROOT_USER account
 	if (
 		$_SESSION["userContext"] === "admin" &&

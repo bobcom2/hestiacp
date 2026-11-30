@@ -276,6 +276,25 @@ if (
 	// Check token
 	verify_csrf($_POST);
 
+	// Personal accounts in MailCraft, for the mail domain
+	if (
+		$_SESSION["userContext"] === "admin" &&
+		in_array($_POST["v_mailcraft_accounts"] ?? "", ["default", "yes", "no"], true)
+	) {
+		exec(HESTIA_CMD . "v-list-mailcraft-accounts " . $user . " " . quoteshellarg($v_domain), $output, $return_var);
+		$mailcraft_accounts = explode(" ", trim($output[0] ?? ""))[0];
+		unset($output);
+		if ($return_var == 0 && $mailcraft_accounts !== $_POST["v_mailcraft_accounts"]) {
+			exec(
+				HESTIA_CMD . "v-change-mailcraft-accounts " . quoteshellarg($_POST["v_mailcraft_accounts"]) . " " . $user . " " . quoteshellarg($v_domain),
+				$output,
+				$return_var,
+			);
+			check_return_code($return_var, $output);
+			unset($output);
+		}
+	}
+
 	$v_ssl_key_algo_post = "ecdsa-256";
 	if (!empty($_POST["v_ssl_key_algo"])) {
 		$v_ssl_key_algo_candidate = strtolower(trim($_POST["v_ssl_key_algo"]));
@@ -983,6 +1002,25 @@ if (
 ) {
 	// Check token
 	verify_csrf($_POST);
+
+	// Personal accounts in MailCraft, for the mailbox
+	if (
+		$_SESSION["userContext"] === "admin" &&
+		in_array($_POST["v_mailcraft_accounts"] ?? "", ["default", "yes", "no"], true)
+	) {
+		exec(HESTIA_CMD . "v-list-mailcraft-accounts " . $user . " " . quoteshellarg($v_domain) . " " . quoteshellarg($v_account), $output, $return_var);
+		$mailcraft_accounts = explode(" ", trim($output[0] ?? ""))[0];
+		unset($output);
+		if ($return_var == 0 && $mailcraft_accounts !== $_POST["v_mailcraft_accounts"]) {
+			exec(
+				HESTIA_CMD . "v-change-mailcraft-accounts " . quoteshellarg($_POST["v_mailcraft_accounts"]) . " " . $user . " " . quoteshellarg($v_domain) . " " . quoteshellarg($v_account),
+				$output,
+				$return_var,
+			);
+			check_return_code($return_var, $output);
+			unset($output);
+		}
+	}
 
 	// Validate email
 	if (!empty($_POST["v_send_email"]) && empty($_SESSION["error_msg"])) {

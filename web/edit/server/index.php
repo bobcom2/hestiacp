@@ -714,6 +714,23 @@ if (!empty($_POST["save"])) {
 			$v_db_adv = "yes";
 		}
 	}
+	// Personal accounts in MailCraft, for the whole server
+	if (empty($_SESSION["error_msg"]) && isset($_POST["v_mailcraft_accounts_shown"])) {
+		exec(HESTIA_CMD . "v-list-mailcraft-accounts", $output, $return_var);
+		$mailcraft_accounts = explode(" ", trim($output[0] ?? ""))[0] == "yes" ? "yes" : "no";
+		unset($output);
+		$new_mailcraft_accounts = empty($_POST["v_mailcraft_accounts"]) ? "no" : "yes";
+		if ($new_mailcraft_accounts !== $mailcraft_accounts) {
+			exec(
+				HESTIA_CMD . "v-change-mailcraft-accounts " . quoteshellarg($new_mailcraft_accounts),
+				$output,
+				$return_var,
+			);
+			check_return_code($return_var, $output);
+			unset($output);
+			$v_mail_adv = "yes";
+		}
+	}
 	if (!empty($_SESSION["MAIL_SYSTEM"])) {
 		// Update webmail url
 		if (empty($_SESSION["error_msg"])) {

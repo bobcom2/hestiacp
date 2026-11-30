@@ -65,6 +65,22 @@
 				<input type="text" class="form-control" name="v_user" id="v_user" value="<?= tohtml(trim($v_username, "'")) ?>" disabled required>
 				<input type="hidden" name="v_username" value="<?= tohtml(trim($v_username, "'")) ?>">
 			</div>
+			<?php if ($_SESSION["userContext"] === "admin" && in_array("mailcraft", explode(",", $_SESSION["WEBMAIL_SYSTEM"] ?? ""))) { ?>
+				<?php
+					exec(HESTIA_CMD . "v-list-mailcraft-accounts " . \Hestiacp\quoteshellarg\quoteshellarg(trim($v_username, "'")), $mailcraft_here, $mailcraft_code);
+					exec(HESTIA_CMD . "v-list-mailcraft-accounts " . "", $mailcraft_above, $mailcraft_code);
+					$v_mailcraft_accounts = explode(" ", trim($mailcraft_here[0] ?? "default"))[0];
+					$v_mailcraft_above = (explode(" ", trim($mailcraft_above[0] ?? "default no"))[1] ?? "no") == "yes";
+				?>
+				<div class="u-mb10">
+					<label for="v_mailcraft_accounts" class="form-label"><?= tohtml( _("Personal accounts in MailCraft (this user's mail domains)")) ?></label>
+					<select class="form-select" name="v_mailcraft_accounts" id="v_mailcraft_accounts">
+						<option value="default" <?= $v_mailcraft_accounts == "default" ? "selected" : "" ?>><?= tohtml($v_mailcraft_above ? _("Default (allowed)") : _("Default (not allowed)")) ?></option>
+						<option value="yes" <?= $v_mailcraft_accounts == "yes" ? "selected" : "" ?>><?= tohtml( _("Allowed")) ?></option>
+						<option value="no" <?= $v_mailcraft_accounts == "no" ? "selected" : "" ?>><?= tohtml( _("Not allowed")) ?></option>
+					</select>
+				</div>
+			<?php } ?>
 			<div class="u-mb10">
 				<label for="v_name" class="form-label"><?= tohtml( _("Contact Name")) ?></label>
 				<input type="text" class="form-control" name="v_name" id="v_name" value="<?= tohtml(trim($v_name, "'")) ?>" <?php if (($_SESSION['userContext'] !=='admin' ) && ($_SESSION['POLICY_USER_EDIT_DETAILS'] !=='yes' )) { echo 'disabled' ; }?> required>

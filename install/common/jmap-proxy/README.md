@@ -20,6 +20,8 @@ on that server. Treat a second server as a test.
 | Edit Mail Account › Shared with | Give another account of the domain *Read only* or *Read and manage*, and *Send as* |
 | Edit Mail Account › Shared folders | Share one folder (and what is in it) with another account; make a new folder |
 | Edit Mail Domain › Webmail Client | `mailcraft`, after `v-add-sys-mailcraft` |
+| Server settings › Mail | **Allow personal accounts in MailCraft**, for the whole server (administrators) |
+| Edit User, Edit Mail Domain, Edit Mail Account | **Personal accounts in MailCraft**: Default (what the level above says), Allowed or Not allowed (administrators) |
 
 ## Commands (`bin/`)
 
@@ -31,11 +33,25 @@ on that server. Treat a second server as a test.
 | `v-rebuild-mail-account-shares` | Apply the shares: Dovecot ACLs, the proxy's list, the virtual mailboxes |
 | `v-change-mail-account-name`, `v-list-mail-account-name`, `v-rebuild-mail-directory` | Owner's name, contact list, From name |
 | `v-add-sys-mailcraft`, `v-delete-sys-mailcraft` | MailCraft among the webmail clients |
+| `v-change-mailcraft-accounts`, `v-list-mailcraft-accounts`, `v-rebuild-mailcraft-accounts` | Personal accounts in MailCraft: allowed or not, for the server, a user, a mail domain or a mailbox |
 | `v-add-sys-tachyon`, `v-delete-sys-tachyon` | The Tachyon webmail client (separate from the above) |
 
 Sharing works between accounts of the same mail domain. The Inbox is not shared by itself: Dovecot
 gives what is granted on the Inbox to every folder without a list of its own
 (`acl_defaults_from_inbox`), so the whole mailbox would come with it.
+
+## Personal accounts
+
+MailCraft in a browser reaches no mail server, so an account at another provider (Gmail with an app
+password, Yahoo, any IMAP mailbox) is relayed by the JMAP proxy (`relay.py`, part of
+`jmap-proxy-shared-mailboxes.patch`). Add Account in MailCraft is a form of the page; the proxy
+signs in to the account's IMAP and SMTP servers before it keeps it, and the account is then one more
+JMAP account of its owner's, at `/jmap/relay/<own address>/`.
+
+`v-change-mailcraft-accounts yes|no|default [USER] [DOMAIN] [ACCOUNT]` says who may have them: what
+is said for a mailbox comes before its mail domain's, that before its user's, that before the
+server's, and with nothing said they are off. `v-rebuild-mailcraft-accounts` writes the proxy's copy
+(`/etc/jmap-proxy/relay-policy`).
 
 ## The pieces in this directory
 
@@ -88,6 +104,12 @@ Internal tag relies on it.
 
 ## Limits to know
 
+- Personal accounts are mailboxes at other providers that this server signs in to for their
+  owner (IMAP and SMTP, always encrypted, to public addresses only). They are off until an
+  administrator allows them. Each account's password is kept on the server, sealed with a key
+  made from its owner's own mailbox password: after that password changes the account is added
+  again. They were tested against a Dovecot and Exim server only, not against Gmail or other
+  large providers; Microsoft's accounts take no password sign-in and are refused by Microsoft.
 - Send-as is enforced by the JMAP proxy, not by Exim: another mail program signed in to the same
   server is not held to it.
 - The Internal tag says who sent a message, not that the server checked SPF or DMARC.

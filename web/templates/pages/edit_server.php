@@ -416,6 +416,28 @@
 								>
 							</div>
 						<?php } ?>
+						<?php if (in_array("mailcraft", explode(",", $_SESSION["WEBMAIL_SYSTEM"] ?? ""))) { ?>
+							<?php
+								exec(HESTIA_CMD . "v-list-mailcraft-accounts", $mailcraft_accounts_out, $mailcraft_accounts_code);
+								$v_mailcraft_accounts = explode(" ", trim($mailcraft_accounts_out[0] ?? ""))[0] == "yes" ? "yes" : "no";
+							?>
+							<div class="form-check u-mt20">
+								<input type="hidden" name="v_mailcraft_accounts_shown" value="1">
+								<input
+									class="form-check-input"
+									type="checkbox"
+									name="v_mailcraft_accounts"
+									id="v_mailcraft_accounts"
+									<?= $v_mailcraft_accounts == "yes" ? "checked" : "" ?>
+								>
+								<label for="v_mailcraft_accounts">
+									<?= tohtml( _("Allow personal accounts in MailCraft")) ?>
+								</label>
+								<p class="hint">
+									<?= tohtml( _("Ticked, everybody may add mailboxes they have with other providers (Gmail, Yahoo and others) to the webmail, and this server relays them. It can also be set for a user, a mail domain or a mailbox, on their own pages.")) ?>
+								</p>
+							</div>
+						<?php } ?>
 						<div class="form-check u-mt20">
 							<input
 								x-model="hasSmtpRelay"

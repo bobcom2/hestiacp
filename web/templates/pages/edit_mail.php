@@ -56,6 +56,22 @@
 					</select>
 				</div>
 			<?php } ?>
+			<?php if ($_SESSION["userContext"] === "admin" && in_array("mailcraft", explode(",", $_SESSION["WEBMAIL_SYSTEM"] ?? ""))) { ?>
+				<?php
+					exec(HESTIA_CMD . "v-list-mailcraft-accounts " . $user . " " . \Hestiacp\quoteshellarg\quoteshellarg($v_domain), $mailcraft_here, $mailcraft_code);
+					exec(HESTIA_CMD . "v-list-mailcraft-accounts " . $user, $mailcraft_above, $mailcraft_code);
+					$v_mailcraft_accounts = explode(" ", trim($mailcraft_here[0] ?? "default"))[0];
+					$v_mailcraft_above = (explode(" ", trim($mailcraft_above[0] ?? "default no"))[1] ?? "no") == "yes";
+				?>
+				<div class="u-mb10">
+					<label for="v_mailcraft_accounts" class="form-label"><?= tohtml( _("Personal accounts in MailCraft (this mail domain's mailboxes)")) ?></label>
+					<select class="form-select" name="v_mailcraft_accounts" id="v_mailcraft_accounts">
+						<option value="default" <?= $v_mailcraft_accounts == "default" ? "selected" : "" ?>><?= tohtml($v_mailcraft_above ? _("Default (allowed)") : _("Default (not allowed)")) ?></option>
+						<option value="yes" <?= $v_mailcraft_accounts == "yes" ? "selected" : "" ?>><?= tohtml( _("Allowed")) ?></option>
+						<option value="no" <?= $v_mailcraft_accounts == "no" ? "selected" : "" ?>><?= tohtml( _("Not allowed")) ?></option>
+					</select>
+				</div>
+			<?php } ?>
 			<div class="u-mb10">
 				<label for="v_catchall" class="form-label"><?= tohtml( _("Catch-All Email")) ?></label>
 				<input type="email" class="form-control" name="v_catchall" id="v_catchall" value="<?= tohtml(trim($v_catchall, "'")) ?>">
