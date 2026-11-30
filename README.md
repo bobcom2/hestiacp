@@ -3,7 +3,8 @@
 >
 > - [MailCraft](https://github.com/UCSLabs/mailcraft) as a webmail client (`v-add-sys-mailcraft`), served with a JMAP-to-IMAP proxy at `webmail.<domain>`;
 > - shared mailboxes and shared single folders between the accounts of a mail domain (read, manage, send as);
-> - the owner's name of a mail account: an organization contact list, and optionally the From name.
+> - the owner's name of a mail account: an organization contact list, and optionally the From name;
+> - in MailCraft, an account panel: Sign out, Open another mailbox (one shared with you), Sign in with a different account, and switching between mailboxes.
 >
 > What was added and its limits: [install/common/jmap-proxy/README.md](install/common/jmap-proxy/README.md).
 > To install it on a server, use the kit: [bobcom2/hestia-mailcraft](https://github.com/bobcom2/hestia-mailcraft).
