@@ -1,6 +1,6 @@
 diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-proxy/jmap/account/imap/account.py /opt/jmap-proxy/jmap/account/imap/account.py
 --- jmap-proxy/jmap/account/imap/account.py	2026-11-29 13:53:29.000000000 -0500
-+++ jmap-proxy/jmap/account/imap/account.py	2026-11-29 18:54:57.111169855 -0500
++++ jmap-proxy/jmap/account/imap/account.py	2026-11-29 18:54:57.000000000 -0500
 @@ -1,4 +1,5 @@
  import hashlib
 +import logging as log
@@ -99,7 +99,7 @@ diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-pr
                  mailbox.db = self
 diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-proxy/jmap/account/imap/email.py /opt/jmap-proxy/jmap/account/imap/email.py
 --- jmap-proxy/jmap/account/imap/email.py	2026-11-29 03:09:15.000000000 -0500
-+++ jmap-proxy/jmap/account/imap/email.py	2026-11-29 16:31:40.997988506 -0500
++++ jmap-proxy/jmap/account/imap/email.py	2026-11-29 16:31:40.000000000 -0500
 @@ -57,7 +57,13 @@
  
      def DECODEDHEADERS(self):
@@ -146,7 +146,7 @@ diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-pr
                  return part['value'].strip()[:256]
 diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-proxy/jmap/account/imap/mailbox.py /opt/jmap-proxy/jmap/account/imap/mailbox.py
 --- jmap-proxy/jmap/account/imap/mailbox.py	2026-11-29 00:23:04.000000000 -0500
-+++ jmap-proxy/jmap/account/imap/mailbox.py	2026-11-29 18:06:37.108242964 -0500
++++ jmap-proxy/jmap/account/imap/mailbox.py	2026-11-29 18:06:37.000000000 -0500
 @@ -14,6 +14,7 @@
    'bulk mail': 'junk',
    'junk': 'junk',
@@ -256,7 +256,7 @@ diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-pr
      def created(self):
 diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-proxy/jmap/account/__init__.py /opt/jmap-proxy/jmap/account/__init__.py
 --- jmap-proxy/jmap/account/__init__.py	2026-11-29 00:19:21.000000000 -0500
-+++ jmap-proxy/jmap/account/__init__.py	2026-11-29 18:06:37.109242973 -0500
++++ jmap-proxy/jmap/account/__init__.py	2026-11-29 18:06:37.000000000 -0500
 @@ -1,24 +1,138 @@
 +import hashlib
 +
@@ -399,7 +399,7 @@ diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-pr
          return await FileBlobMixin.upload(self, stream, type)
 diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-proxy/jmap/account/smtp.py /opt/jmap-proxy/jmap/account/smtp.py
 --- jmap-proxy/jmap/account/smtp.py	2026-11-29 03:10:55.000000000 -0500
-+++ jmap-proxy/jmap/account/smtp.py	2026-11-29 15:23:20.811032723 -0500
++++ jmap-proxy/jmap/account/smtp.py	2026-11-29 15:23:20.000000000 -0500
 @@ -104,13 +104,13 @@
                  recipients.update(to['email'] for to in email['cc'] or ())
                  recipients.update(to['email'] for to in email['bcc'] or ())
@@ -430,7 +430,7 @@ diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-pr
                  port=self.smtp_port,
 diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-proxy/pictures.py /opt/jmap-proxy/pictures.py
 --- jmap-proxy/pictures.py	1969-12-31 19:00:00.000000000 -0500
-+++ jmap-proxy/pictures.py	2026-11-29 21:32:55.928721169 -0500
++++ jmap-proxy/pictures.py	2026-11-29 21:32:55.000000000 -0500
 @@ -0,0 +1,124 @@
 +"""Pictures on the web, fetched for MailCraft in the browser.
 +
@@ -556,9 +556,40 @@ diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-pr
 +    except (aiohttp.ClientError, OSError, ValueError) as e:
 +        text = str(e)
 +        raise Refused(text if 'public internet' in text else 'its server could not be reached')
+diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-proxy/requirements.lock /opt/jmap-proxy/requirements.lock
+--- jmap-proxy/requirements.lock	1969-12-31 19:00:00.000000000 -0500
++++ jmap-proxy/requirements.lock	2026-11-29 22:35:43.000000000 -0500
+@@ -0,0 +1,27 @@
++aiofiles==25.1.0
++aiohappyeyeballs==2.7.1
++aiohttp==3.14.5
++aiosignal==1.4.0
++aiosmtplib==5.1.3
++anyio==4.16.0
++async-timeout==5.0.1
++attrs==26.1.0
++click==8.5.1
++exceptiongroup==1.3.2
++frozenlist==1.8.0
++h11==0.16.0
++httptools==0.9.0
++idna==3.20
++lxml==6.2.0
++multidict==7.1.0
++orjson==3.13.0
++propcache==0.5.4
++python-dotenv==1.2.4
++PyYAML==6.0.4
++starlette==1.7.0
++typing_extensions==4.16.0
++uvicorn==0.54.0
++uvloop==0.23.0
++watchfiles==1.3.0
++websockets==16.1.1
++yarl==1.25.1
 diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-proxy/server.py /opt/jmap-proxy/server.py
 --- jmap-proxy/server.py	2026-11-29 03:04:44.000000000 -0500
-+++ jmap-proxy/server.py	2026-11-29 21:48:05.323087608 -0500
++++ jmap-proxy/server.py	2026-11-29 23:17:05.050063080 -0500
 @@ -1,5 +1,9 @@
  import asyncio
 +import json
@@ -569,12 +600,15 @@ diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-pr
  
  from starlette.applications import Starlette
  from starlette.middleware import Middleware
-@@ -9,11 +13,27 @@
+@@ -9,11 +13,29 @@
  from starlette.routing import Route
  
  from jmap.api import api, CAPABILITIES, JSONResponse
+-from user import BasicAuthBackend
 +from jmap.account.imap.imap_utf7 import imap_utf7_decode
- from user import BasicAuthBackend
++import binascii
++
++from user import BasicAuthBackend, tokens
 +import pictures
  
  BASEURL = os.getenv('BASEURL', 'http://127.0.0.1:8888')
@@ -597,7 +631,7 @@ diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-pr
  async def event_stream(request, types, closeafter, ping):
      while True:
          if await request.is_disconnected():
-@@ -78,9 +98,23 @@
+@@ -78,9 +100,23 @@
      return Response(body, 200, headers=headers)
  
  
@@ -621,7 +655,7 @@ diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-pr
      res = {
          # Vacation responses are not backed by anything on this server: don't advertise them
          "capabilities": {name: module.capability
-@@ -93,7 +127,8 @@
+@@ -93,7 +129,8 @@
                  "isPersonal": account.is_personal,
                  "isArchiveUser": False,
                  "accountCapabilities": account.capabilities,
@@ -631,7 +665,7 @@ diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-pr
              } for account in request.user.accounts.values()
          },
          "primaryAccounts": {
-@@ -101,15 +136,145 @@
+@@ -101,15 +138,186 @@
              "urn:ietf:params:jmap:submission": request.user.primary_account_id,
          },
          "state": "0",
@@ -651,9 +685,12 @@ diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-pr
 +    """The mailboxes shared with who signs in, for MailCraft's sign-in page to open them."""
 +    if not request.user.is_authenticated:
 +        return Response('Authentication required', 401, headers={'WWW-Authenticate': 'Basic realm="JMAP"'})
++    login = request.user.username.rpartition('*')[2].lower()
 +    return JSONResponse({
 +        'shared': [{'address': address, 'access': level, 'send': may_send, 'folders': sorted(folders)}
 +                   for address, (level, may_send, folders) in sorted(request.user.shares.items())],
++        # The name mail goes out under, of one's own mailbox and of those one may send as
++        'fromNames': from_names_of([login] + [address for address, share in request.user.shares.items() if share[1]]),
 +    })
 +
 +
@@ -737,10 +774,11 @@ diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-pr
 +    })
 +
 +
-+# The mailboxes of every mail domain that are listed, written by Hestia's
-+# v-rebuild-mail-directory: an address, a tab, the name of whose it is (may be empty)
++# The mailboxes of every mail domain, written by Hestia's v-rebuild-mail-directory, tabs
++# between: an address, the name of whose it is (may be empty), whether it is listed (yes or no),
++# whether mail from it goes out under the name (yes or no)
 +DIRECTORY_FILE = os.getenv('DIRECTORY_FILE', '/etc/jmap-proxy/directory')
-+_directory = {'as_of': None, 'by_domain': {}}
++_directory = {'as_of': None, 'by_domain': {}, 'from_names': {}}
 +
 +
 +def directory_of(domain):
@@ -750,17 +788,28 @@ diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-pr
 +    except OSError:
 +        return [], 0
 +    if _directory['as_of'] != as_of:
-+        by_domain = {}
++        by_domain, from_names = {}, {}
 +        try:
 +            with open(DIRECTORY_FILE, encoding='utf-8', errors='replace') as f:
 +                for line in f:
-+                    address, _, name = line.rstrip('\r\n').partition('\t')
-+                    if address.count('@') == 1:
-+                        by_domain.setdefault(address.split('@')[1].lower(), []).append({'name': name.strip(), 'email': address.lower()})
++                    part = line.rstrip('\r\n').split('\t') + ['', '', '']
++                    address, name = part[0].lower(), part[1].strip()
++                    if address.count('@') != 1:
++                        continue
++                    if part[2] != 'no':
++                        by_domain.setdefault(address.split('@')[1], []).append({'name': name, 'email': address})
++                    if part[3] == 'yes' and name:
++                        from_names[address] = name
 +        except OSError:
 +            return [], 0
-+        _directory['as_of'], _directory['by_domain'] = as_of, by_domain
++        _directory['as_of'], _directory['by_domain'], _directory['from_names'] = as_of, by_domain, from_names
 +    return _directory['by_domain'].get(domain, []), as_of // 1000000000 % 4000000000
++
++
++def from_names_of(addresses):
++    """The names mail goes out under, of those of `addresses` that have one."""
++    directory_of('')
++    return {address: _directory['from_names'][address] for address in addresses if address in _directory['from_names']}
 +
 +
 +async def directory(request):
@@ -773,15 +822,41 @@ diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-pr
 +    return JSONResponse({'domain': domain, 'version': version, 'people': people})
 +
 +
++async def login(request):
++    """A token to use in the password's place from now on (see user.Tokens). For one's own
++    mailbox, signed in to with its password or with a token that is still good."""
++    if not request.user.is_authenticated:
++        return Response('Authentication required', 401, headers={'WWW-Authenticate': 'Basic realm="JMAP"'})
++    if '*' in request.user.username or request.scope.get('shared_by'):
++        return JSONResponse({'error': 'Sign in to your own mailbox'}, status_code=403)
++    return JSONResponse({'token': tokens.issue(request.user.username, request.user.secret)},
++                        headers={'Cache-Control': 'no-store'})
++
++
++async def logout(request):
++    """Signing out: the token sent with the request is good for nothing any more."""
++    if not request.user.is_authenticated:
++        return Response('Authentication required', 401, headers={'WWW-Authenticate': 'Basic realm="JMAP"'})
++    try:
++        scheme, credentials = request.headers.get('Authorization', '').split()
++        sent = binascii.a2b_base64(credentials).decode('ascii').partition(':')[2]
++    except (ValueError, UnicodeDecodeError, binascii.Error):
++        sent = ''
++    tokens.revoke(request.user.username.rpartition('*')[2], sent)
++    return JSONResponse({'ok': True})
++
++
  routes = [
 +    Route('/shares', shares),
++    Route('/login', login, methods=["POST"]),
++    Route('/logout', logout, methods=["POST"]),
 +    Route('/directory', directory),
 +    Route('/picture', picture),
 +    Route('/folder-shares', folder_shares, methods=["GET", "POST"]),
      Route('/api/', api, methods=["POST", "GET"]),
      Route('/event/', event),
      Route('/upload/{accountId}/', upload, methods=["POST"]),
-@@ -119,6 +284,7 @@
+@@ -119,6 +327,7 @@
  ]
  
  middleware = [
@@ -791,8 +866,8 @@ diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-pr
                 on_error=lambda conn, exc: Response(str(exc), 401, headers={'WWW-Authenticate': 'Basic realm="JMAP"'})),
 diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-proxy/user.py /opt/jmap-proxy/user.py
 --- jmap-proxy/user.py	2026-11-29 13:53:29.000000000 -0500
-+++ jmap-proxy/user.py	2026-11-29 18:06:37.108242964 -0500
-@@ -22,15 +22,63 @@
++++ jmap-proxy/user.py	2026-11-29 23:17:05.049063068 -0500
+@@ -22,15 +22,103 @@
      log.error(f'JMAP auth log not available, fail2ban sees no failed logins: {e}')
  
  
@@ -830,6 +905,46 @@ diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-pr
 +    return {owner: tuple(share) for owner, share in found.items()}
 +
 +
++class Tokens:
++    """Who is signed in with a token in place of their password: token -> [address, password,
++    last used]. A token unused for IDLE seconds is gone; the oldest go when there are too many."""
++    PREFIX = 'mct_'
++    IDLE = 12 * 3600
++    MOST = 2000
++
++    def __init__(self):
++        self.held = {}
++
++    def issue(self, address, password):
++        now = time.monotonic()
++        for token in [t for t, (_, _, used) in self.held.items() if now - used > self.IDLE]:
++            del self.held[token]
++        while len(self.held) >= self.MOST:
++            del self.held[min(self.held, key=lambda t: self.held[t][2])]
++        token = self.PREFIX + binascii.hexlify(os.urandom(32)).decode()
++        self.held[token] = [address.lower(), password, now]
++        return token
++
++    def password(self, address, token):
++        """The password `token` stands for, when it is `address`'s and still good."""
++        held = self.held.get(token)
++        if not held or held[0] != address.lower():
++            return None
++        if time.monotonic() - held[2] > self.IDLE:
++            del self.held[token]
++            return None
++        held[2] = time.monotonic()
++        return held[1]
++
++    def revoke(self, address, token):
++        held = self.held.get(token)
++        if held and held[0] == address.lower():
++            del self.held[token]
++
++
++tokens = Tokens()
++
++
  class User(BaseUser):
      """
      User is person with credentials.
@@ -859,7 +974,7 @@ diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-pr
          self.accounts = {account.id: account}
          self.primary_account_id = account.id
          self.sessionState = '0'
-@@ -80,9 +128,14 @@
+@@ -80,9 +168,22 @@
          except (ValueError, UnicodeDecodeError, binascii.Error) as exc:
              raise AuthenticationError('Invalid basic auth credentials')
  
@@ -867,6 +982,14 @@ diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-pr
 +        if shared_by and '*' not in decoded.partition(":")[0]:
 +            # /shared/<own address>/: the user name is the shared mailbox's address
 +            decoded = decoded.partition(":")[0] + '*' + shared_by + ':' + decoded.partition(":")[2]
++        # A token in the password's place (see Tokens). One that is no longer good is no wrong
++        # password: it isn't counted against the address it came from (fail2ban).
++        name, _, secret = decoded.partition(":")
++        if secret.startswith(Tokens.PREFIX):
++            secret = tokens.password(name.rpartition('*')[2], secret)
++            if secret is None:
++                raise AuthenticationError('Sign in again')
++            decoded = name + ':' + secret
          key = hashlib.sha256(decoded.encode()).hexdigest()
          cached = self.users.get(key)
 -        if cached and time.monotonic() - cached[1] < 600:
@@ -875,7 +998,15 @@ diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-pr
              return AuthCredentials(["authenticated"]), cached[0]
          if cached:
              self.users.pop(key, None)
-@@ -102,6 +155,9 @@
+@@ -91,6 +192,7 @@
+         if not username or not password:
+             raise AuthenticationError('Invalid basic auth credentials')
+         user = User(username, password)
++        user.secret = password  # (what /login makes a token for)
+         try:
+             await user.ainit()
+         except LoginFailed:
+@@ -102,6 +204,9 @@
              await user.close()
              log.exception(f'JMAP login for {username[:200]!r} failed on the server side')
              raise
