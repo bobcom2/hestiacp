@@ -116,6 +116,54 @@ if (isset($_SESSION["user"])) {
 	exit();
 }
 
+// Two-factor authentication by email (v-list-user-2fa-email): the methods a user has, as
+// ["email" => the masked contact address, or false when codes by email are off, "app" => bool,
+// "error" => true when they could not be read: the login is then refused, never let through]
+function hcp_twofa_methods($user) {
+	exec(HESTIA_CMD . "v-list-user-2fa-email " . quoteshellarg($user) . " json", $output, $return_var);
+	$data = $return_var === 0 ? json_decode(implode("", $output), true) : null;
+	if (!is_array($data) || !isset($data["EMAIL2FA"], $data["APP2FA"])) {
+		return ["email" => false, "app" => false, "error" => true];
+	}
+	return [
+		"email" => $data["EMAIL2FA"] === "yes" ? (string) ($data["CONTACT_MASKED"] ?? "") : false,
+		"app" => $data["APP2FA"] === "yes",
+		"error" => false,
+	];
+}
+
+// Email a new login code (v-send-user-2fa-email-code): "sent", "wait" (one was sent less than a
+// minute ago), "hour" (too many this hour) or "failed"
+function hcp_twofa_email_send($user, $ip) {
+	exec(
+		HESTIA_CMD . "v-send-user-2fa-email-code " . quoteshellarg($user) . " " . quoteshellarg($ip),
+		$output,
+		$return_var,
+	);
+	if ($return_var === 0) {
+		return "sent";
+	}
+	if ($return_var === 8) {
+		return str_contains(implode(" ", $output), "hour") ? "hour" : "wait";
+	}
+	return "failed";
+}
+
+// What the two-factor page says about a code sent by email
+function hcp_twofa_email_note($result) {
+	switch ($result) {
+		case "sent":
+			return _("A new code has been sent by email.");
+		case "wait":
+			return _("A code was sent less than a minute ago: use that one, or wait a minute before asking for another.");
+		case "hour":
+			return _("Too many codes were sent in the last hour: use the last one you received, or try again later.");
+		case "failed":
+			return _("The code could not be sent.");
+	}
+	return "";
+}
+
 function authenticate_user($user, $password, $twofa = "") {
 	unset($_SESSION["login"]);
 	if (verify_csrf($_POST, true)) {
@@ -272,19 +320,41 @@ function authenticate_user($user, $password, $twofa = "") {
 					}
 				}
 
-				if ($data[$user]["TWOFA"] != "") {
+				$twofa_methods = hcp_twofa_methods($user);
+				if ($twofa_methods["error"]) {
+					// Fail closed: without knowing the user's second factors, nobody gets in
+					sleep(2);
+					return _("Two-factor authentication could not be checked, please try again later.");
+				}
+				if ($data[$user]["TWOFA"] != "" || $twofa_methods["email"] !== false) {
 					if (empty($twofa)) {
 						$_SESSION["login"]["username"] = $user;
 						$_SESSION["login"]["password"] = $password;
+						// Codes by email only: send one now (with an app too, the page offers it)
+						if ($twofa_methods["email"] !== false && $data[$user]["TWOFA"] == "") {
+							$_SESSION["twofa_email_note"] = hcp_twofa_email_note(hcp_twofa_email_send($user, $ip));
+						}
 						return false;
 					} else {
 						if (strlen($twofa) < 10) {
 							$v_twofa = quoteshellarg($twofa);
-							exec(
-								HESTIA_CMD . "v-check-user-2fa " . $v_user . " " . $v_twofa,
-								$output,
-								$return_var,
-							);
+							// The authenticator app first (no side effects), then a code sent by email
+							$return_var = 9;
+							if ($data[$user]["TWOFA"] != "") {
+								exec(
+									HESTIA_CMD . "v-check-user-2fa " . $v_user . " " . $v_twofa,
+									$output,
+									$return_var,
+								);
+								unset($output);
+							}
+							if ($return_var !== 0 && $twofa_methods["email"] !== false) {
+								exec(
+									HESTIA_CMD . "v-check-user-2fa-email " . $v_user . " " . $v_twofa,
+									$output,
+									$return_var,
+								);
+							}
 							unset($output);
 							if ($return_var !== 0) {
 								sleep(2);
@@ -418,12 +488,32 @@ if (empty($_POST["user"])) {
 	$user = "";
 } else {
 	if (preg_match('/^[[:alnum:]][-|\.|_[:alnum:]]{0,28}[[:alnum:]]$/', $_POST["user"])) {
+		// Another name ends a login that already passed the password (the two-factor step), so
+		// that step only ever acts for the account whose password was checked
+		if (
+			!empty($_SESSION["login"]["password"]) &&
+			($_SESSION["login"]["username"] ?? "") !== $_POST["user"]
+		) {
+			unset($_SESSION["login"]);
+		}
 		$_SESSION["login"]["username"] = $_POST["user"];
 	} else {
 		$user = "";
 	}
 }
 if (
+	!empty($_SESSION["login"]["username"]) &&
+	!empty($_SESSION["login"]["password"]) &&
+	!empty($_POST["twofa_email"])
+) {
+	// "Email me a code" on the two-factor page (only reached after a correct password)
+	if (verify_csrf($_POST, true)) {
+		$_SESSION["twofa_email_note"] = hcp_twofa_email_note(
+			hcp_twofa_email_send($_SESSION["login"]["username"], get_real_user_ip()),
+		);
+	}
+	unset($_POST);
+} elseif (
 	!empty($_SESSION["login"]["username"]) &&
 	!empty($_SESSION["login"]["password"]) &&
 	!empty($_POST["twofa"])

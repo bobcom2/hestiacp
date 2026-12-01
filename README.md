@@ -6,7 +6,8 @@
 > - the owner's name of a mail account: an organization contact list, and optionally the From name;
 > - in MailCraft, an account panel: Sign out, Open another mailbox (one shared with you), Sign in with a different account, and switching between mailboxes;
 > - personal accounts in MailCraft (a mailbox at another provider, relayed by the server), off by default and allowed per server, user, mail domain or mailbox (`v-change-mailcraft-accounts`);
-> - a SECURITY page for CrowdSec: bans, alerts, allowlist and status for administrators, and for every user the alerts on their own domains and a block and allow list per domain.
+> - a SECURITY page for CrowdSec: bans, alerts, allowlist and status for administrators, and for every user the alerts on their own domains and a block and allow list per domain;
+> - two-factor authentication by email: a login code sent to the account's contact address, optional per user, next to the authenticator app (`v-change-user-2fa-email`).
 >
 > What was added and its limits: [install/common/jmap-proxy/README.md](install/common/jmap-proxy/README.md).
 > To install it on a server, use the kit: [bobcom2/hestia-mailcraft](https://github.com/bobcom2/hestia-mailcraft).

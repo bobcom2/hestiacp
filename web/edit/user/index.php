@@ -54,6 +54,10 @@ $v_name = $data[$v_username]["NAME"];
 $v_shell = $data[$v_username]["SHELL"];
 $v_twofa = $data[$v_username]["TWOFA"];
 $v_qrcode = $data[$v_username]["QRCODE"];
+// Two-factor authentication by email (v-list-user-2fa-email)
+exec(HESTIA_CMD . "v-list-user-2fa-email " . quoteshellarg($v_username) . " json", $output, $return_var);
+$v_twofa_email = $return_var === 0 ? (json_decode(implode("", $output), true)["EMAIL2FA"] ?? "no") : "no";
+unset($output);
 $v_phpcli = $data[$v_username]["PHPCLI"];
 $v_role = $data[$v_username]["ROLE"];
 $v_login_disabled = $data[$v_username]["LOGIN_DISABLED"];
@@ -451,6 +455,21 @@ if (!empty($_POST["save"]) && $read_only !== true) {
 			);
 			check_return_code($return_var, $output);
 			unset($output);
+		}
+	}
+
+	// Two-factor authentication by email (after the contact address, which the codes go to)
+	$v_twofa_email_new = !empty($_POST["v_twofa_email"]) ? "yes" : "no";
+	if ($v_twofa_email_new !== $v_twofa_email && empty($_SESSION["error_msg"])) {
+		exec(
+			HESTIA_CMD . "v-change-user-2fa-email " . quoteshellarg($v_username) . " " . $v_twofa_email_new,
+			$output,
+			$return_var,
+		);
+		check_return_code($return_var, $output);
+		unset($output);
+		if ($return_var === 0) {
+			$v_twofa_email = $v_twofa_email_new;
 		}
 	}
 

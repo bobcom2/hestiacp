@@ -133,6 +133,12 @@
 							<img class="qr-code" src="<?= tohtml($v_qrcode) ?>" alt="<?= tohtml( _("2FA QR Code")) ?>">
 						</div>
 					<?php } ?>
+					<div class="form-check">
+						<input class="form-check-input" type="checkbox" name="v_twofa_email" id="v_twofa_email" <?php if (($v_twofa_email ?? "no") === "yes") echo 'checked' ?>>
+						<label for="v_twofa_email">
+							<?= tohtml( _("Enable two-factor authentication by email (a login code is sent to the contact email address)")) ?>
+						</label>
+					</div>
 				</div>
 				<div x-cloak x-show="!loginDisabled" id="password-options-ip">
 					<div class="form-check">
