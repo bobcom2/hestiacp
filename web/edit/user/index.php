@@ -60,6 +60,10 @@ $v_twofa_email = $return_var === 0 ? (json_decode(implode("", $output), true)["E
 unset($output);
 $v_phpcli = $data[$v_username]["PHPCLI"];
 $v_role = $data[$v_username]["ROLE"];
+// Email alerts (v-list-user-alerts)
+exec(HESTIA_CMD . "v-list-user-alerts " . quoteshellarg($v_username) . " json", $output, $return_var);
+$v_alerts = $return_var === 0 ? json_decode(implode("", $output), true) : null;
+unset($output);
 $v_login_disabled = $data[$v_username]["LOGIN_DISABLED"];
 $v_login_use_iplist = $data[$v_username]["LOGIN_USE_IPLIST"];
 $v_login_allowed_ips = $data[$v_username]["LOGIN_ALLOW_IPS"];
@@ -421,6 +425,46 @@ if (!empty($_POST["save"]) && $read_only !== true) {
 			}
 		}
 	}
+	// Email alerts (only when the page had them: a missing box means "no")
+	if (!empty($_POST["v_alerts_form"]) && is_array($v_alerts) && empty($_SESSION["error_msg"])) {
+		$alert_args = [];
+		foreach ($v_alerts as $key => $value) {
+			if (in_array($key, ["ROLE", "INTERVAL", "IGNORE_UNITS"], true)) {
+				continue;
+			}
+			$new = !empty($_POST["v_alert_" . strtolower($key)]) ? "yes" : "no";
+			if ($new !== $value) {
+				$alert_args[] = $key . "=" . $new;
+			}
+		}
+		$interval = (string) ($_POST["v_alert_interval"] ?? "");
+		if ($interval !== "" && $interval !== $v_alerts["INTERVAL"]) {
+			$alert_args[] = "INTERVAL=" . $interval;
+		}
+		if ($v_alerts["ROLE"] === "admin" && isset($_POST["v_alert_ignore_units"])) {
+			$ignore = trim(preg_replace("/[\s,]+/", " ", (string) $_POST["v_alert_ignore_units"]));
+			if ($ignore !== $v_alerts["IGNORE_UNITS"]) {
+				$alert_args[] = "IGNORE_UNITS=" . $ignore;
+			}
+		}
+		if (!empty($alert_args)) {
+			exec(
+				HESTIA_CMD .
+					"v-change-user-alerts " .
+					quoteshellarg($v_username) .
+					" " .
+					implode(" ", array_map(fn($arg) => quoteshellarg($arg), $alert_args)),
+				$output,
+				$return_var,
+			);
+			check_return_code($return_var, $output);
+			unset($output);
+			exec(HESTIA_CMD . "v-list-user-alerts " . quoteshellarg($v_username) . " json", $output, $return_var);
+			$v_alerts = $return_var === 0 ? json_decode(implode("", $output), true) : $v_alerts;
+			unset($output);
+		}
+	}
+
 	// Change language
 	if ($v_language != $_POST["v_language"] && empty($_SESSION["error_msg"])) {
 		$v_language = quoteshellarg($_POST["v_language"]);

@@ -206,6 +206,61 @@
 						<option value='name' <?php if ($v_sort_order === 'name') echo 'selected' ?>><?= tohtml( _("Name")) ?></option>
 					</select>
 				</div>
+			<?php if (!empty($v_alerts) && is_array($v_alerts)) { ?>
+				<div class="u-mb20" id="email-alerts">
+					<p class="form-label u-mb5"><?= tohtml( _("Email alerts")) ?></p>
+					<p class="hint u-mb10"><?= tohtml( _("Sent to the contact email address, only when something is wrong.")) ?></p>
+					<input type="hidden" name="v_alerts_form" value="1">
+					<?php
+						$alert_labels = [
+							"CERTS" => _("Certificates expiring (or failing to renew)"),
+							"BACKUPS" => _("Backups not made (over 36 hours old)"),
+							"QUOTA" => _("Disk quota over 90% used"),
+							"WEBSITES" => _("Websites down"),
+						];
+						if (($v_alerts["ROLE"] ?? "") === "admin") {
+							$alert_labels += [
+								"SERVER_DISK" => _("Server: disk space"),
+								"SERVER_MEMORY" => _("Server: memory and swap"),
+								"SERVER_SERVICES" => _("Server: stopped or failed services"),
+								"SERVER_FIREWALL" => _("Server: firewall and CrowdSec"),
+								"SERVER_UPDATES" => _("Server: security updates and pending reboot"),
+								"SERVER_IP" => _("Server: public IP address changed"),
+								"SERVER_MAILQ" => _("Server: mail queue backing up"),
+								"ALL_USERS" => _("A copy of every user's problems"),
+							];
+						}
+						foreach ($alert_labels as $key => $label) {
+							if (!isset($v_alerts[$key])) {
+								continue;
+							}
+							$id = "v_alert_" . strtolower($key);
+					?>
+						<div class="form-check">
+							<input class="form-check-input" type="checkbox" name="<?= $id ?>" id="<?= $id ?>" <?php if ($v_alerts[$key] === "yes") echo "checked" ?>>
+							<label for="<?= $id ?>"><?= tohtml($label) ?></label>
+						</div>
+					<?php } ?>
+					<div class="u-mt10">
+						<label for="v_alert_interval" class="form-label"><?= tohtml( _("Send a problem that is still there again after")) ?></label>
+						<select class="form-select" name="v_alert_interval" id="v_alert_interval">
+							<?php
+								$alert_intervals = ["1" => _("1 hour"), "3" => _("3 hours"), "6" => _("6 hours"), "12" => _("12 hours"), "24" => _("1 day"), "72" => _("3 days"), "168" => _("1 week")];
+								foreach ($alert_intervals as $hours => $label) {
+							?>
+								<option value="<?= $hours ?>" <?php if (($v_alerts["INTERVAL"] ?? "") === (string) $hours) echo "selected" ?>><?= tohtml($label) ?></option>
+							<?php } ?>
+						</select>
+						<p class="hint u-mt5"><?= tohtml( _("A new problem is sent at the next hourly check.")) ?></p>
+					</div>
+					<?php if (($v_alerts["ROLE"] ?? "") === "admin") { ?>
+						<div class="u-mt10">
+							<label for="v_alert_ignore_units" class="form-label"><?= tohtml( _("Ignore these failed services")) ?></label>
+							<input type="text" class="form-control" name="v_alert_ignore_units" id="v_alert_ignore_units" value="<?= tohtml($v_alerts["IGNORE_UNITS"] ?? "") ?>" placeholder="unbound.service systemd-quotacheck.service">
+						</div>
+					<?php } ?>
+				</div>
+			<?php } ?>
 			<?php if ($_SESSION['userContext'] === 'admin') { ?>
 				<div class="u-mb20">
 					<label for="v_package" class="form-label"><?= tohtml( _("Package")) ?></label>
