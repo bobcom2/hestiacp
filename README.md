@@ -130,6 +130,11 @@ apt-get upgrade
 
 ## Issues & Support Requests
 
+> **On this fork:** please don't report problems with what this fork adds (MailCraft, mailbox and folder
+> sharing, the contact list, web apps, and the other changes on the branch `mailcraft-sharing`) to the
+> HestiaCP project, its forum or its issue tracker: they aren't theirs and they can't fix them. Report a
+> problem there only if it also happens on an official HestiaCP release.
+
 - If you encounter a general problem while using Hestia Control Panel and need help, please [visit our forum](https://forum.hestiacp.com/) to search for potential solutions or post a new thread where community members can assist.
 - Bugs and other reproducible issues should be filed via GitHub by [creating a new issue report](https://github.com/hestiacp/hestiacp/issues) so that our developers can investigate further. Please note that requests for support will be redirected to our forum.
 

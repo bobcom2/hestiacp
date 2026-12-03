@@ -1,5 +1,11 @@
 # Hestia Control Panel - Contribution Guidelines
 
+> **On this fork:** these are the HestiaCP project's guidelines, for contributing to
+> [hestiacp/hestiacp](https://github.com/hestiacp/hestiacp). This repository is a modified fork, not the
+> official project: don't report problems with what this fork adds (on the branch `mailcraft-sharing`) to
+> HestiaCP's issue tracker or forum, or send them pull requests for it. Report a problem there only if it
+> also happens on an official HestiaCP release.
+
 ## Ways to contribute
 
 - **Beta testing**:
