@@ -1,4 +1,6 @@
 > **This is a fork of [HestiaCP](https://github.com/hestiacp/hestiacp) 1.10.10, not the official project.**
+> It is a modified version, changed since 29 November 2026 (each change is dated in the commit history),
+> and released, like HestiaCP, under the GNU General Public License version 3 (`LICENSE`).
 > The branch `mailcraft-sharing` adds, on the mail side of the panel:
 >
 > - [MailCraft](https://github.com/UCSLabs/mailcraft) as a webmail client (`v-add-sys-mailcraft`), served with a JMAP-to-IMAP proxy at `webmail.<domain>`;
