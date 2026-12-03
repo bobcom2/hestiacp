@@ -148,7 +148,7 @@ give up after 90 s, before a proxy in front of it (Cloudflare: 100 s) ends the r
 ### MailCraft
 
 MailCraft is not included either. `mailcraft-hestia.patch` applies to
-[UCSLabs/mailcraft](https://github.com/UCSLabs/mailcraft) at commit `d64ba11` (0.15.0), built with
+[UCSLabs/mailcraft](https://github.com/UCSLabs/mailcraft) at commit `acc15a9` (0.16.0), built with
 `trunk build --release` in `apps/mailcraft-web`. The built page then gets `mailcraft-account.js`
 loaded before the program, which waits for `window.mailcraftSignedIn` (see `mailcraft-index.html`).
 The patch adds: Share Folder (Folder tab), shared-folder mailboxes that list only what was shared,
