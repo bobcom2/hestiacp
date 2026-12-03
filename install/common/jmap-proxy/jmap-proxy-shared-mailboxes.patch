@@ -1,15 +1,20 @@
 diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-proxy/jmap/account/imap/account.py /opt/jmap-proxy/jmap/account/imap/account.py
---- jmap-proxy/jmap/account/imap/account.py	2026-11-29 13:53:29.000000000 -0500
-+++ /opt/jmap-proxy/jmap/account/imap/account.py	2026-11-29 18:54:57.000000000 -0500
+--- jmap-proxy/jmap/account/imap/account.py	2026-12-03 03:08:50.000000000 -0500
++++ /opt/jmap-proxy/jmap/account/imap/account.py	2026-12-03 03:03:24.000000000 -0500
 @@ -1,4 +1,5 @@
  import hashlib
 +import logging as log
  import asyncio
  import itertools
  from datetime import datetime
-@@ -54,6 +55,10 @@
+@@ -52,8 +53,14 @@
+         self.emails = {}
+         self.blobs = {}
  
-         self.imap = IMAP4(host, port, timeout=600, loop=loop)
+-        self.imap = IMAP4(host, port, timeout=600, loop=loop)
++        # 90 s: an answer that doesn't come is an error MailCraft can retry, before a proxy in front
++        # (Cloudflare: 100 s) ends the request itself
++        self.imap = IMAP4(host, port, timeout=90, loop=loop)
          self.imapname_all = 'virtual/All'
 +        # Another account's mailbox opened with this sign-in: its folders are under
 +        # shared/<its address> (Dovecot's shared namespace); None for one's own mailbox
@@ -18,7 +23,7 @@ diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-pr
  
      async def ainit(self):
          """Asynchronously connects to imap class"""
-@@ -191,7 +196,7 @@
+@@ -191,7 +198,7 @@
                  notDestroyed[id] = e.to_dict()
  
          await self.sync_mailboxes({'id','imapname'})
@@ -27,7 +32,7 @@ diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-pr
              mbox = self.byimapname.get(imapname, None)
              if mbox:
                  created[cid] = {'id': mbox['id']}
-@@ -416,7 +421,17 @@
+@@ -416,7 +423,17 @@
                  continue
  
              # Fill most of msg properties except header:*
@@ -46,7 +51,7 @@ diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-pr
              if 'mailboxIds' in data:
                  # Id[Boolean] on the wire (RFC 8621 §4.1.1); kept as a list inside the proxy
                  data['mailboxIds'] = {mid: True for mid in data['mailboxIds']}
-@@ -490,11 +505,15 @@
+@@ -490,11 +507,15 @@
          }
  
      async def _imap_append(self, body, imapname='INBOX', flags=None, data=None):
@@ -64,7 +69,7 @@ diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-pr
          search = parse_esearch(lines)
          ok, lines = await self.imap.uid_fetch(search['ALL'], "(UID X-GUID)")
          for seq, fetch in parse_fetch(lines[:-1]):
-@@ -839,16 +858,30 @@
+@@ -839,16 +860,30 @@
          if fields is None:
              fields = {'totalEmails', 'unreadEmails', 'totalThreads', 'unreadThreads'}
          new_state = now_state()
@@ -97,8 +102,23 @@ diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-pr
              else:
                  mailbox = ImapMailbox(id=id, imapname=imapname, sep=sep, flags=flags)
                  mailbox.db = self
+diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-proxy/jmap/account/imap/aioimaplib.py /opt/jmap-proxy/jmap/account/imap/aioimaplib.py
+--- jmap-proxy/jmap/account/imap/aioimaplib.py	2026-12-03 02:43:04.000000000 -0500
++++ /opt/jmap-proxy/jmap/account/imap/aioimaplib.py	2026-12-03 03:03:24.000000000 -0500
+@@ -717,7 +717,10 @@
+         else:
+             cmds = self._find_pending_async_cmd_by_tag(tag)
+             if len(cmds) == 0:
+-                raise Abort('unexpected tagged (%s) response: %s' % (tag, response))
++                # The answer to a command given up on (its time ran out): dropped. Raising here
++                # closed the connection, and every later request of the mailbox failed with it.
++                log.warning('ignored a tagged response for no pending command (%s): %s' % (tag, response[:200]))
++                return
+             elif len(cmds) > 1 and cmds[0] is not cmds[1]:
+                 # LIST-STATUS and FETCH VANISHED is 2 times in pending_async_commands
+                 raise Error('inconsistent state : two commands have the same tag (%s)' % cmds)
 diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-proxy/jmap/account/imap/email.py /opt/jmap-proxy/jmap/account/imap/email.py
---- jmap-proxy/jmap/account/imap/email.py	2026-11-29 03:09:15.000000000 -0500
+--- jmap-proxy/jmap/account/imap/email.py	2026-12-03 03:08:50.000000000 -0500
 +++ /opt/jmap-proxy/jmap/account/imap/email.py	2026-11-29 16:31:40.000000000 -0500
 @@ -57,7 +57,13 @@
  
@@ -145,7 +165,7 @@ diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-pr
              if part['type'] == 'text/plain':
                  return part['value'].strip()[:256]
 diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-proxy/jmap/account/imap/mailbox.py /opt/jmap-proxy/jmap/account/imap/mailbox.py
---- jmap-proxy/jmap/account/imap/mailbox.py	2026-11-29 00:23:04.000000000 -0500
+--- jmap-proxy/jmap/account/imap/mailbox.py	2026-12-03 03:08:50.000000000 -0500
 +++ /opt/jmap-proxy/jmap/account/imap/mailbox.py	2026-11-29 18:06:37.000000000 -0500
 @@ -14,6 +14,7 @@
    'bulk mail': 'junk',
@@ -255,7 +275,7 @@ diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-pr
  
      def created(self):
 diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-proxy/jmap/account/__init__.py /opt/jmap-proxy/jmap/account/__init__.py
---- jmap-proxy/jmap/account/__init__.py	2026-11-29 00:19:21.000000000 -0500
+--- jmap-proxy/jmap/account/__init__.py	2026-12-03 03:08:50.000000000 -0500
 +++ /opt/jmap-proxy/jmap/account/__init__.py	2026-11-29 18:06:37.000000000 -0500
 @@ -1,24 +1,138 @@
 +import hashlib
@@ -398,7 +418,7 @@ diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-pr
          # Overrides ImapAccount.upload
          return await FileBlobMixin.upload(self, stream, type)
 diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-proxy/jmap/account/smtp.py /opt/jmap-proxy/jmap/account/smtp.py
---- jmap-proxy/jmap/account/smtp.py	2026-11-29 03:10:55.000000000 -0500
+--- jmap-proxy/jmap/account/smtp.py	2026-12-03 03:08:50.000000000 -0500
 +++ /opt/jmap-proxy/jmap/account/smtp.py	2026-11-29 15:23:20.000000000 -0500
 @@ -104,13 +104,13 @@
                  recipients.update(to['email'] for to in email['cc'] or ())
@@ -1853,7 +1873,7 @@ diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-pr
 +websockets==16.1.1
 +yarl==1.25.1
 diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-proxy/server.py /opt/jmap-proxy/server.py
---- jmap-proxy/server.py	2026-11-29 03:04:44.000000000 -0500
+--- jmap-proxy/server.py	2026-12-03 03:08:50.000000000 -0500
 +++ /opt/jmap-proxy/server.py	2026-11-30 02:30:57.043897000 -0500
 @@ -1,5 +1,9 @@
  import asyncio
@@ -2187,8 +2207,8 @@ diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-pr
  
  app = Starlette(
 diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-proxy/user.py /opt/jmap-proxy/user.py
---- jmap-proxy/user.py	2026-11-29 13:53:29.000000000 -0500
-+++ /opt/jmap-proxy/user.py	2026-11-30 02:30:57.043897000 -0500
+--- jmap-proxy/user.py	2026-12-03 03:08:50.000000000 -0500
++++ /opt/jmap-proxy/user.py	2026-12-03 03:03:47.000000000 -0500
 @@ -1,3 +1,4 @@
 +import asyncio
  import binascii
@@ -2325,7 +2345,7 @@ diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-pr
          self.accounts = {account.id: account}
          self.primary_account_id = account.id
          self.sessionState = '0'
-@@ -41,6 +147,20 @@
+@@ -41,6 +147,33 @@
                  await account.ainit()
              except AttributeError:
                  continue
@@ -2343,10 +2363,23 @@ diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-pr
 +            self.accounts = {account.id: account}
 +            self.primary_account_id = account.id
 +            await account.ainit()
++
++    def broken(self) -> bool:
++        """Whether an IMAP connection of this sign-in is gone (closed by the server, or after a
++        protocol error): it is signed in again then, instead of failing every request."""
++        for account in self.accounts.values():
++            imap = getattr(account, 'imap', None)
++            if imap is None or not hasattr(imap, 'protocol'):
++                continue  # no IMAP connection of its own (a personal account's relay)
++            protocol = getattr(imap, 'protocol', None)
++            transport = getattr(protocol, 'transport', None)
++            if protocol is None or transport is None or transport.is_closing():
++                return True
++        return False
  
      async def close(self):
          for account in self.accounts.values():
-@@ -80,9 +200,29 @@
+@@ -80,9 +213,29 @@
          except (ValueError, UnicodeDecodeError, binascii.Error) as exc:
              raise AuthenticationError('Invalid basic auth credentials')
  
@@ -2373,11 +2406,11 @@ diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-pr
 -        if cached and time.monotonic() - cached[1] < 600:
 +        # (A change to the shares takes effect at once, not when the sign-in is next checked)
 +        if cached and time.monotonic() - cached[1] < 600 and cached[0].shares_as_of == shares_changed() \
-+                and (not cached[0].relay_of or cached[0].relay_as_of == relay.stamp()):
++                and (not cached[0].relay_of or cached[0].relay_as_of == relay.stamp()) and not cached[0].broken():
              return AuthCredentials(["authenticated"]), cached[0]
          if cached:
              self.users.pop(key, None)
-@@ -91,6 +231,7 @@
+@@ -91,6 +244,7 @@
          if not username or not password:
              raise AuthenticationError('Invalid basic auth credentials')
          user = User(username, password)
@@ -2385,7 +2418,7 @@ diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-pr
          try:
              await user.ainit()
          except LoginFailed:
-@@ -98,10 +239,20 @@
+@@ -98,10 +252,20 @@
              ip = request.client.host if request.client else '-'
              auth_log.warning(f'JMAP login failed: rip={ip} user={username[:200]!r}')
              raise AuthenticationError('Invalid credentials')

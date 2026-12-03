@@ -141,6 +141,9 @@ A Python (asyncio) JMAP server over IMAP and SMTP, MIT licensed (copyright 2020 
 Springer SK). It is not included; the two patches are applied to its source in order. It runs as
 its own user behind nginx (`/jmap/`), with `BASEURL=https://webmail.<a domain>/jmap` as a fallback;
 requests are answered for whichever `webmail.<domain>` they came to.
+A late answer from Dovecot to a command that timed out is dropped (it used to close the connection),
+a sign-in whose IMAP connection closed is signed in again on its next request, and IMAP commands
+give up after 90 s, before a proxy in front of it (Cloudflare: 100 s) ends the request.
 
 ### MailCraft
 
