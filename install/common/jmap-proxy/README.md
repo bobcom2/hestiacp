@@ -153,7 +153,8 @@ MailCraft is not included either. `mailcraft-hestia.patch` applies to
 loaded before the program, which waits for `window.mailcraftSignedIn` (see `mailcraft-index.html`).
 The patch adds: Share Folder (Folder tab), shared-folder mailboxes that list only what was shared,
 pictures on the web through the server, the organization's Address Book and Check Names, the From
-name from the panel, Internal and Confidential tags, and a Confidential toggle when writing.
+name from the panel, Internal and Confidential tags, a Confidential toggle when writing, and a
+phone layout (one screen at a time, 44-point touch rows, a tab bar) on screens under 700 points wide.
 
 ### Staying in place across HestiaCP updates
 
