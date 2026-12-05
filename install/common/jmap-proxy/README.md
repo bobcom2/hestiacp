@@ -43,6 +43,7 @@ on that server. Treat a second server as a test.
 | `v-send-user-2fa-email-code`, `v-check-user-2fa-email` | Email a one-time login code to the user's contact address, and check it (used by the login page) |
 | `v-list-crowdsec-decisions`, `v-add-crowdsec-decision`, `v-delete-crowdsec-decision`, `v-list-crowdsec-ip` | CrowdSec bans: list (all, or those on a user's domains), ban, unban, look up one IP |
 | `v-list-crowdsec-alerts`, `v-list-crowdsec-status` | CrowdSec alerts (all, or on a user's domains) and its status |
+| `v-list-crowdsec-map` | Where the alerts of the last 7 days came from (places, countries, kinds of attack) and where this server is, for the threat map |
 | `v-list-crowdsec-allowlist`, `v-add-crowdsec-allowlist`, `v-delete-crowdsec-allowlist` | The server's CrowdSec allowlist (`hestia`) |
 | `v-list-web-firewall`, `v-add-web-firewall-rule`, `v-delete-web-firewall-rule`, `v-rebuild-web-firewall` | A user's block and allow lists per web domain, applied in nginx |
 | `v-change-mailcraft-accounts`, `v-list-mailcraft-accounts`, `v-rebuild-mailcraft-accounts` | Personal accounts in MailCraft: allowed or not, for the server, a user, a mail domain or a mailbox |
@@ -108,7 +109,8 @@ Where CrowdSec is installed (`cscli`), the panel has a **SECURITY** menu (`/list
 
 - Administrators: CrowdSec's active bans (unban, or ban an IP or range for a time), the alerts of the last
   7 days with the domain they hit, the server's allowlist, and the status of CrowdSec, its bouncers and
-  collections. Banning the server's own addresses, private ranges or Cloudflare's ranges is refused.
+  collections, with a threat map: a dark world map where an arc flies from each place attacks came from
+  (the last 24 hours or 7 days, by CrowdSec's GeoLite2 lookup) to this server. Banning the server's own addresses, private ranges or Cloudflare's ranges is refused.
 - Every user, for their own web domains only: the alerts and bans on them, and a block list and an allow
   list per domain. Those are applied in nginx to that domain alone, with the visitor's real address (behind
   Cloudflare too); an allow entry is an exception within the user's own block ranges and never lifts a
