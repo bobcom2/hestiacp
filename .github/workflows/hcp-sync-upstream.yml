@@ -1,0 +1,129 @@
+# Brings the original HestiaCP project's main and release branches into this fork, exactly as
+# they are there (fast-forward only: a fork branch with commits of its own is left alone and
+# reported). Nothing is ever sent to the original project; it is only read.
+#
+# A second job tries the kit against the original's main (the next Hestia, still in work) and
+# keeps one issue open while something no longer fits, so it is known before that Hestia ships.
+#
+# Needs the SYNC_TOKEN secret: a token of this repository's owner with Contents, Workflows,
+# Pull requests and Issues set to read and write (Hestia's commits change workflow files, which
+# the built-in token may not push).
+name: Sync from HestiaCP
+
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hcp-sync-upstream
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    name: Mirror main and release
+    if: github.repository == 'bobcom2/hestiacp'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Token present
+        env:
+          SYNC_TOKEN: ${{ secrets.SYNC_TOKEN }}
+        run: |
+          if [ -z "$SYNC_TOKEN" ]; then
+            echo "::error::Add the SYNC_TOKEN secret (Settings > Secrets and variables > Actions); see the top of this workflow"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.SYNC_TOKEN }}
+
+      - name: Read the original project
+        run: |
+          git remote add upstream https://github.com/hestiacp/hestiacp.git
+          git remote set-url --push upstream DISABLED-never-push-to-upstream
+          git fetch --no-tags upstream main release
+          git fetch --no-tags origin main release
+
+      - name: Fast-forward main and release
+        run: |
+          failed=0
+          for b in main release; do
+            mine=$(git rev-parse "refs/remotes/origin/$b")
+            theirs=$(git rev-parse "refs/remotes/upstream/$b")
+            if [ "$mine" = "$theirs" ]; then
+              echo "$b: already the same as the original"
+            elif git merge-base --is-ancestor "$mine" "$theirs"; then
+              n=$(git rev-list --count "$mine..$theirs")
+              git push origin "refs/remotes/upstream/$b:refs/heads/$b"
+              echo "$b: $n new commits from the original" | tee -a "$GITHUB_STEP_SUMMARY"
+            else
+              echo "::error::$b in this fork has commits the original does not have; it was left as it is"
+              failed=1
+            fi
+          done
+          exit $failed
+
+      - name: Release tags
+        run: |
+          git fetch --no-tags upstream 'refs/tags/*:refs/tags/*'
+          # the release version tags (1.10.10 and the like) the fork does not have yet
+          git ls-remote --tags origin | sed 's|.*refs/tags/||; /\^{}$/d' | sort > "$RUNNER_TEMP/have"
+          git tag -l '[0-9]*' | sort > "$RUNNER_TEMP/upstream"
+          missing=$(comm -13 "$RUNNER_TEMP/have" "$RUNNER_TEMP/upstream")
+          if [ -n "$missing" ]; then
+            git push origin $(printf 'refs/tags/%s ' $missing) || echo "::warning::Some tags could not be copied"
+          fi
+
+  next-hestia:
+    name: Kit against the next Hestia
+    needs: mirror
+    if: github.repository == 'bobcom2/hestiacp'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: mailcraft-sharing
+
+      - name: Check
+        id: check
+        run: |
+          git fetch --no-tags --depth=1 https://github.com/hestiacp/hestiacp.git main
+          mkdir -p "$RUNNER_TEMP/hestia"
+          git archive FETCH_HEAD web bin | tar x -C "$RUNNER_TEMP/hestia"
+          echo "## The kit against HestiaCP main ($(git rev-parse --short FETCH_HEAD))" >> "$GITHUB_STEP_SUMMARY"
+          set +e
+          python3 install/common/jmap-proxy/hestia-mail-shares/check-hestia.py "$RUNNER_TEMP/hestia" \
+            --markdown "$RUNNER_TEMP/report.md" | tee "$RUNNER_TEMP/report.txt"
+          fits=${PIPESTATUS[0]}
+          cat "$RUNNER_TEMP/report.md" >> "$GITHUB_STEP_SUMMARY"
+          echo "fits=$fits" >> "$GITHUB_OUTPUT"
+
+      - name: Keep the issue up to date
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FITS: ${{ steps.check.outputs.fits }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="The next HestiaCP no longer fits the kit"
+          open=$(gh issue list --state open --search "\"$title\" in:title" --json number,title \
+            --jq ".[] | select(.title == \"$title\") | .number" | head -1)
+          if [ "$FITS" = "0" ]; then
+            if [ -n "$open" ]; then
+              gh issue close "$open" --comment "Everything fits HestiaCP main again ($RUN)."
+            fi
+            exit 0
+          fi
+          { cat "$RUNNER_TEMP/report.md"; echo; echo "From $RUN. Fix the kit's step, or wait: this is HestiaCP's main, not a release yet."; } > "$RUNNER_TEMP/body.md"
+          if [ -n "$open" ]; then
+            gh issue comment "$open" --body-file "$RUNNER_TEMP/body.md"
+          else
+            gh issue create --title "$title" --body-file "$RUNNER_TEMP/body.md"
+          fi

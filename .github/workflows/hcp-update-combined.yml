@@ -1,0 +1,127 @@
+# Merges this fork's copy of HestiaCP (the release branch by default, kept current by
+# hcp-sync-upstream.yml) into mailcraft-sharing, the branch that combines Hestia with the kit.
+#
+# Before anything is merged, the kit is tried against that Hestia (check-hestia.py):
+# - it fits and the merge is clean: the merge goes straight onto mailcraft-sharing;
+# - the merge is clean but part of the kit no longer fits: the merge goes on a branch of its own
+#   with a pull request that lists what to fix; mailcraft-sharing is not touched;
+# - the merge has conflicts: a pull request from the Hestia branch is opened to resolve them.
+#
+# Needs the same SYNC_TOKEN secret as hcp-sync-upstream.yml.
+name: Merge HestiaCP into mailcraft-sharing
+
+on:
+  workflow_run:
+    workflows: ["Sync from HestiaCP"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      from:
+        description: Which of this fork's Hestia branches to merge (release is what servers run)
+        type: choice
+        options:
+          - release
+          - main
+        default: release
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hcp-update-combined
+  cancel-in-progress: false
+
+jobs:
+  merge:
+    name: Merge
+    if: >-
+      github.repository == 'bobcom2/hestiacp' &&
+      (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    env:
+      FROM: ${{ inputs.from || 'release' }}
+      INTO: mailcraft-sharing
+      GH_TOKEN: ${{ secrets.SYNC_TOKEN }}
+    steps:
+      - name: Token present
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::Add the SYNC_TOKEN secret (Settings > Secrets and variables > Actions); see the top of hcp-sync-upstream.yml"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+        with:
+          ref: mailcraft-sharing
+          fetch-depth: 0
+          token: ${{ secrets.SYNC_TOKEN }}
+
+      - name: Anything new
+        id: new
+        run: |
+          git fetch --tags origin "$FROM"
+          if git merge-base --is-ancestor "refs/remotes/origin/$FROM" HEAD; then
+            echo "Nothing new: $INTO already has all of $FROM" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "new=no" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          version=$(git describe --tags --abbrev=0 "refs/remotes/origin/$FROM" 2>/dev/null || true)
+          [ -n "$version" ] || version=$(git rev-parse --short "refs/remotes/origin/$FROM")
+          # it names a branch below: keep it to plain characters
+          version=$(printf '%s' "$version" | tr -c 'A-Za-z0-9._-' '-')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "new=yes" >> "$GITHUB_OUTPUT"
+          echo "## HestiaCP $FROM ($version) into $INTO" >> "$GITHUB_STEP_SUMMARY"
+          echo "$(git rev-list --count "HEAD..refs/remotes/origin/$FROM") new commits" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Kit against that Hestia
+        id: check
+        if: steps.new.outputs.new == 'yes'
+        run: |
+          mkdir -p "$RUNNER_TEMP/hestia"
+          git archive "refs/remotes/origin/$FROM" web bin | tar x -C "$RUNNER_TEMP/hestia"
+          set +e
+          python3 install/common/jmap-proxy/hestia-mail-shares/check-hestia.py "$RUNNER_TEMP/hestia" \
+            --markdown "$RUNNER_TEMP/report.md"
+          echo "fits=$?" >> "$GITHUB_OUTPUT"
+          cat "$RUNNER_TEMP/report.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Merge
+        if: steps.new.outputs.new == 'yes'
+        env:
+          VERSION: ${{ steps.new.outputs.version }}
+          FITS: ${{ steps.check.outputs.fits }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if ! git merge --no-ff --no-edit -m "Merge HestiaCP $FROM ($VERSION) into $INTO" "refs/remotes/origin/$FROM"; then
+            conflicts=$(git diff --name-only --diff-filter=U | sed 's/^/- /')
+            git merge --abort
+            echo "Conflicts: a pull request was opened to resolve them" >> "$GITHUB_STEP_SUMMARY"
+            if [ -z "$(gh pr list --base "$INTO" --head "$FROM" --state open --json number --jq '.[0].number')" ]; then
+              { echo "HestiaCP $FROM ($VERSION) does not merge cleanly into $INTO."; echo
+                echo "Files in conflict:"; echo "$conflicts"; echo
+                cat "$RUNNER_TEMP/report.md" 2>/dev/null; echo; echo "From $RUN."; } > "$RUNNER_TEMP/body.md"
+              gh pr create --base "$INTO" --head "$FROM" --title "Merge HestiaCP $VERSION (conflicts to resolve)" --body-file "$RUNNER_TEMP/body.md"
+            fi
+            exit 1
+          fi
+
+          if [ "$FITS" = "0" ]; then
+            git push origin "HEAD:refs/heads/$INTO"
+            echo "Merged into $INTO" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          branch="update/hestia-$VERSION"
+          git push --force origin "HEAD:refs/heads/$branch"
+          if [ -z "$(gh pr list --base "$INTO" --head "$branch" --state open --json number --jq '.[0].number')" ]; then
+            { echo "HestiaCP $FROM ($VERSION) merges cleanly, but part of the kit no longer fits it."
+              echo "Fix the kit on this branch, then merge."; echo
+              cat "$RUNNER_TEMP/report.md"; echo; echo "From $RUN."; } > "$RUNNER_TEMP/body.md"
+            gh pr create --base "$INTO" --head "$branch" --title "Merge HestiaCP $VERSION (kit needs changes)" --body-file "$RUNNER_TEMP/body.md"
+          fi
+          echo "Part of the kit no longer fits: merge put on $branch with a pull request" >> "$GITHUB_STEP_SUMMARY"
+          exit 1
