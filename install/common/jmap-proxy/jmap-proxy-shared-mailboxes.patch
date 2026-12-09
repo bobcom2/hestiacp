@@ -1,7 +1,7 @@
 diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-proxy/calendar_store.py /opt/jmap-proxy/calendar_store.py
 --- jmap-proxy/calendar_store.py	1969-12-31 19:00:00.000000000 -0500
-+++ /opt/jmap-proxy/calendar_store.py	2026-12-09 15:47:39.743585391 -0500
-@@ -0,0 +1,132 @@
++++ /opt/jmap-proxy/calendar_store.py	2026-12-09 16:51:38.479722259 -0500
+@@ -0,0 +1,201 @@
 +"""The calendar of who is signed in, kept on this server (Radicale, CalDAV) for MailCraft.
 +
 +POST /jmap/calendar with JSON:
@@ -22,6 +22,7 @@ diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-pr
 +changed (or made, or deleted) elsewhere meanwhile. Only one's own mailbox, never a shared or
 +personal (relay) one. The proxy signs in to Radicale for the mailbox (radicale_hestia_auth)."""
 +import hashlib
++import logging as log
 +import hmac
 +import re
 +from urllib.parse import quote, unquote
@@ -68,29 +69,97 @@ diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-pr
 +    return '/' + quote(address, safe='@') + '/calendar/'
 +
 +
-+async def _listing(address):
++MAKE = (b'<?xml version="1.0" encoding="utf-8"?>'
++        b'<C:mkcalendar xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav"><D:set><D:prop>'
++        b'<D:displayname>Calendar</D:displayname>'
++        b'<C:supported-calendar-component-set><C:comp name="VEVENT"/></C:supported-calendar-component-set>'
++        b'</D:prop></D:set></C:mkcalendar>')
++
++
++async def _make(address):
++    status, _, _ = await _call('MKCALENDAR', _home(address), address, MAKE, {'Content-Type': 'application/xml'})
++    if status not in (201, 405, 409):
++        raise Trouble('the calendar could not be made (%d)' % status)
++
++
++async def ensure(address):
++    """The calendar is there (made the first time)."""
++    status, _, _ = await _call('PROPFIND', _home(address), address, b'', {'Depth': '0'})
++    if status == 404:
++        await _make(address)
++
++
++async def passed_on(method, path, address, data, headers):
++    """A calendar app's request (dav.py), as Radicale answers it: status, headers, body."""
++    async with _http().request(method, RADICALE + path, data=data, headers=headers, auth=_auth(address),
++                               allow_redirects=False) as r:
++        body = await r.read()
++        return r.status, dict(r.headers), body
++
++
++def _uid(ics):
++    """The UID of the first event of an iCalendar text."""
++    unfolded = re.sub(r'\r?\n[ \t]', '', ics)
++    inside = False
++    for line in unfolded.splitlines():
++        upper = line.strip().upper()
++        if upper == 'BEGIN:VEVENT':
++            inside = True
++        elif upper == 'END:VEVENT':
++            return None
++        elif inside and upper.split(';', 1)[0].split(':', 1)[0] == 'UID' and ':' in line:
++            return line.split(':', 1)[1].strip() or None
++    return None
++
++
++async def _adopt(address, others, items):
++    """Events a calendar app made (named its own way) get the name MailCraft gives them: the
++    SHA-256 of their UID. The app sees its event move, and finds it at its new name."""
++    home = _home(address)
++    for name in others[:50]:
++        status, _, text = await _call('GET', home + quote(name, safe='@'), address)
++        if status != 200 or len(text) > MOST_ICS:
++            continue
++        uid = _uid(text.decode('utf-8', 'replace'))
++        if not uid:
++            continue
++        target = hashlib.sha256(uid.encode()).hexdigest()
++        if target in items:
++            continue
++        status, _, _ = await _call('MOVE', home + quote(name, safe='@'), address,
++                                   headers={'Destination': RADICALE + home + target + '.ics', 'Overwrite': 'F'})
++        if status in (201, 204):
++            items[target] = ''
++        else:
++            log.warning('calendar: an event of %s could not be renamed (%d)', address, status)
++
++
++async def _listing(address, adopt=False):
 +    """{name: etag} of the calendar, which is made when it isn't there yet."""
 +    home = _home(address)
 +    ask = b'<?xml version="1.0"?><propfind xmlns="DAV:"><prop><getetag/></prop></propfind>'
 +    for attempt in range(2):
 +        status, _, body = await _call('PROPFIND', home, address, ask, {'Depth': '1', 'Content-Type': 'application/xml'})
 +        if status == 404 and attempt == 0:
-+            status, _, _ = await _call('MKCALENDAR', home, address)
-+            if status not in (201, 405):
-+                raise Trouble('the calendar could not be made (%d)' % status)
++            await _make(address)
 +            continue
 +        if status != 207:
 +            raise Trouble('the calendar could not be listed (%d)' % status)
 +        break
-+    items = {}
++    items, others = {}, []
 +    root = ElementTree.fromstring(body)
 +    for response in root.findall('{DAV:}response'):
 +        href = unquote(response.findtext('{DAV:}href') or '')
-+        name = href.rstrip('/').rpartition('/')[2]
-+        if not name.endswith('.ics') or not NAME.fullmatch(name[:-4]):
++        if href.endswith('/'):
 +            continue
-+        etag = response.findtext('.//{DAV:}getetag') or ''
-+        items[name[:-4]] = etag
++        name = href.rpartition('/')[2]
++        if name.endswith('.ics') and NAME.fullmatch(name[:-4]):
++            items[name[:-4]] = response.findtext('.//{DAV:}getetag') or ''
++        elif name:
++            others.append(name)
++    if adopt and others:
++        await _adopt(address, others, items)
++        return await _listing(address)
 +    return items
 +
 +
@@ -106,7 +175,7 @@ diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-pr
 +        raise ValueError('too many at once')
 +    home = _home(address)
 +    out = {'put': {}, 'deleted': {}, 'got': {}}
-+    await _listing(address)  # (makes the calendar the first time)
++    await _listing(address, adopt=True)  # (makes the calendar the first time; names what calendar apps made)
 +    for one in deletes:
 +        name, etag = (one or {}).get('name'), (one or {}).get('etag')
 +        if not isinstance(name, str) or not NAME.fullmatch(name) or not isinstance(etag, str) or not etag:
@@ -134,6 +203,98 @@ diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-pr
 +            if etag:
 +                out['items'][name] = etag
 +    return out
+diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-proxy/dav.py /opt/jmap-proxy/dav.py
+--- jmap-proxy/dav.py	1969-12-31 19:00:00.000000000 -0500
++++ /opt/jmap-proxy/dav.py	2026-12-09 16:51:38.479722259 -0500
+@@ -0,0 +1,88 @@
++"""The calendar of who is signed in, for the calendar app of a phone or computer (CalDAV).
++
++https://webmail.<domain>/jmap/dav/ (and /.well-known/caldav, which nginx sends here), signed in
++with the mailbox's address and password, as for MailCraft: the same sign-in check, the same
++log of wrong passwords (fail2ban) and the same limits. What is asked is passed on to Radicale
++(calendar_store.py) for that mailbox, with the proxy's own sign-in there.
++
++Only the one calendar MailCraft keeps (/<address>/calendar/) is reachable: no other calendar or
++address book is made, and the calendar itself can't be deleted or moved, only the events in it.
++"""
++import logging as log
++import re
++from urllib.parse import quote, unquote
++
++from starlette.responses import Response
++
++import calendar_store
++
++PREFIX = '/jmap/dav'
++METHODS = ['OPTIONS', 'GET', 'HEAD', 'PUT', 'DELETE', 'PROPFIND', 'PROPPATCH', 'REPORT',
++           'MKCALENDAR', 'MKCOL', 'MOVE', 'COPY', 'POST', 'LOCK', 'UNLOCK', 'ACL']
++READ = {'OPTIONS', 'GET', 'HEAD', 'PROPFIND', 'REPORT'}
++MOST_BODY = 2 << 20
++PASS_ON = ('depth', 'content-type', 'if-match', 'if-none-match', 'prefer', 'brief', 'accept')
++GIVE_BACK = ('content-type', 'etag', 'dav', 'allow', 'last-modified', 'location')
++ITEM = re.compile(r'[A-Za-z0-9_][A-Za-z0-9._@+=~-]{0,199}')
++
++
++def _refused(text, status=403):
++    return Response(text, status, media_type='text/plain', headers={'Cache-Control': 'no-store'})
++
++
++async def dav(request):
++    if not request.user.is_authenticated:
++        return Response('Authentication required', 401, headers={'WWW-Authenticate': 'Basic realm="Calendar"'})
++    username = request.user.username
++    if '*' in username or request.scope.get('shared_by') or request.scope.get('relay_by'):
++        return _refused('Sign in to your own mailbox')
++    address = username.lower()
++    method = request.method.upper()
++    # The path after /dav, decoded, in its parts
++    path = request.scope.get('path') or '/'
++    path = path[len('/dav'):] if path.startswith('/dav') else path
++    path = unquote(path or '/')
++    segments = [s for s in path.split('/') if s]
++    if '\\' in path or '\x00' in path or any(s in ('.', '..') for s in segments):
++        return _refused('Not understood', 400)
++    if not segments:
++        # Only the start, where a calendar app looks for who is signed in and where their calendars are
++        if method not in READ:
++            return _refused('Only the events of the calendar can be changed', 403)
++        path = '/'
++    else:
++        if segments[0].lower() != address:
++            return _refused('Not yours', 404 if method in READ else 403)
++        parts = segments[1:]
++        if not parts:
++            where = 'home'
++        elif parts == ['calendar']:
++            where = 'calendar'
++        elif len(parts) == 2 and parts[0] == 'calendar' and ITEM.fullmatch(parts[1]) and not path.endswith('/'):
++            where = 'event'
++        else:
++            return _refused('Only the calendar is kept here', 404 if method in READ else 403)
++        allowed = READ | ({'PUT', 'DELETE'} if where == 'event' else set()) | ({'PROPPATCH'} if where == 'calendar' else set())
++        if method not in allowed:
++            return _refused('Only the events of the calendar can be changed', 403)
++        path = '/' + '/'.join(quote(p, safe='@') for p in [address] + parts) + ('' if where == 'event' else '/')
++    if int(request.headers.get('content-length') or 0) > MOST_BODY:
++        return _refused('Too large', 413)
++    body = await request.body()
++    if len(body) > MOST_BODY:
++        return _refused('Too large', 413)
++    if method in READ and not path.endswith('.ics'):
++        try:
++            await calendar_store.ensure(address)  # (made the first time it is asked for)
++        except Exception as e:
++            log.warning('dav: the calendar could not be made for %s: %s', address, e)
++    headers = {k: v for k, v in request.headers.items() if k.lower() in PASS_ON}
++    headers['X-Script-Name'] = PREFIX
++    try:
++        status, answer, text = await calendar_store.passed_on(method, path, address, body or None, headers)
++    except Exception:
++        log.exception('dav: the calendar server failed')
++        return _refused('The calendar server could not be reached', 502)
++    out = {k: v for k, v in answer.items() if k.lower() in GIVE_BACK}
++    out['Cache-Control'] = 'no-store'
++    return Response(text if method != 'HEAD' else b'', status, headers=out)
 diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-proxy/jmap/account/imap/account.py /opt/jmap-proxy/jmap/account/imap/account.py
 --- jmap-proxy/jmap/account/imap/account.py	2026-11-29 13:53:29.000000000 -0500
 +++ /opt/jmap-proxy/jmap/account/imap/account.py	2026-12-03 03:03:24.000000000 -0500
@@ -2037,7 +2198,7 @@ diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-pr
 +yarl==1.25.1
 diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-proxy/server.py /opt/jmap-proxy/server.py
 --- jmap-proxy/server.py	2026-11-29 03:04:44.000000000 -0500
-+++ /opt/jmap-proxy/server.py	2026-12-09 15:47:39.772585705 -0500
++++ /opt/jmap-proxy/server.py	2026-12-09 16:51:38.510722599 -0500
 @@ -1,5 +1,9 @@
  import asyncio
 +import json
@@ -2048,7 +2209,7 @@ diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-pr
  
  from starlette.applications import Starlette
  from starlette.middleware import Middleware
-@@ -9,11 +13,35 @@
+@@ -9,11 +13,36 @@
  from starlette.routing import Route
  
  from jmap.api import api, CAPABILITIES, JSONResponse
@@ -2060,6 +2221,7 @@ diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-pr
 +import relay
 +import pictures
 +import calendar_store
++import dav
  
  BASEURL = os.getenv('BASEURL', 'http://127.0.0.1:8888')
  
@@ -2085,7 +2247,7 @@ diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-pr
  async def event_stream(request, types, closeafter, ping):
      while True:
          if await request.is_disconnected():
-@@ -78,9 +106,25 @@
+@@ -78,9 +107,25 @@
      return Response(body, 200, headers=headers)
  
  
@@ -2111,7 +2273,7 @@ diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-pr
      res = {
          # Vacation responses are not backed by anything on this server: don't advertise them
          "capabilities": {name: module.capability
-@@ -93,7 +137,8 @@
+@@ -93,7 +138,8 @@
                  "isPersonal": account.is_personal,
                  "isArchiveUser": False,
                  "accountCapabilities": account.capabilities,
@@ -2121,7 +2283,7 @@ diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-pr
              } for account in request.user.accounts.values()
          },
          "primaryAccounts": {
-@@ -101,15 +146,254 @@
+@@ -101,15 +147,256 @@
              "urn:ietf:params:jmap:submission": request.user.primary_account_id,
          },
          "state": "0",
@@ -2375,12 +2537,14 @@ diff -ruN -x venv -x .venv -x __pycache__ -x '*.pyc' -x '*.bak*' -x .git jmap-pr
 +    Route('/logout', logout, methods=["POST"]),
 +    Route('/directory', directory),
 +    Route('/calendar', calendar, methods=["POST"]),
++    Route('/dav', dav.dav, methods=dav.METHODS),
++    Route('/dav/{rest:path}', dav.dav, methods=dav.METHODS),
 +    Route('/picture', picture),
 +    Route('/folder-shares', folder_shares, methods=["GET", "POST"]),
      Route('/api/', api, methods=["POST", "GET"]),
      Route('/event/', event),
      Route('/upload/{accountId}/', upload, methods=["POST"]),
-@@ -119,9 +403,11 @@
+@@ -119,9 +406,11 @@
  ]
  
  middleware = [

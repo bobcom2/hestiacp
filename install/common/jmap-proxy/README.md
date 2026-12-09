@@ -137,6 +137,15 @@ text) a moment after it changes, and brings what another browser changed down ev
 a change made in two places at once ends as the server's. Meetings are still answered, sent and
 called off by mail, as for any calendar kept in MailCraft. A shared mailbox's calendar isn't kept.
 
+A calendar app on a phone or computer reaches the same calendar (CalDAV) at
+`https://webmail.<domain>/jmap/dav/`, found from `https://webmail.<domain>/.well-known/caldav` too,
+signed in with the mailbox's address and password (`dav.py`, part of
+`jmap-proxy-shared-mailboxes.patch`): the same sign-in, log of wrong passwords and limits as
+MailCraft's. Only that one calendar is reachable; the app can't make other calendars or delete
+this one. What the app makes gets MailCraft's name for it (the SHA-256 of its UID) at MailCraft's
+next sync, and the app finds it there. On an iPhone: Settings › Apps › Calendar › Calendar
+Accounts › Add Account › Other › Add CalDAV Account, with `webmail.<domain>` as the server.
+
 ```
 apt install radicale
 install -m 644 radicale/radicale_hestia_auth.py /usr/local/lib/python3.10/dist-packages/
