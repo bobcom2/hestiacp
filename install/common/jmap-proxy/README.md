@@ -122,19 +122,47 @@ The per-domain lists are `geo` variables in `/etc/nginx/conf.d/hestia-web-firewa
 level, which would stop the http-level deny list of CrowdSec's nginx bouncer from applying to that domain.
 Mail is not split per domain: all mail domains share the same ports.
 
+## The calendar on the server
+
+MailCraft's calendar is kept in the browser; this server keeps a copy of it, so every browser one
+signs in on has the same calendar. Radicale (CalDAV, the distribution's package) listens on
+127.0.0.1:5232 and is reached only through the proxy (`POST /jmap/calendar`, `calendar_store.py`,
+part of `jmap-proxy-shared-mailboxes.patch`), one calendar per mailbox at `/<address>/calendar/`.
+The proxy signs in to Radicale for the mailbox whose password or token it checked, with a password
+made from a secret only it and Radicale can read (`radicale/radicale_hestia_auth.py`), so nothing
+else on the server can open someone's calendar.
+
+MailCraft sends each event up as an `.ics` (with its own record of the event beside the iCalendar
+text) a moment after it changes, and brings what another browser changed down every half minute;
+a change made in two places at once ends as the server's. Meetings are still answered, sent and
+called off by mail, as for any calendar kept in MailCraft. A shared mailbox's calendar isn't kept.
+
+```
+apt install radicale
+install -m 644 radicale/radicale_hestia_auth.py /usr/local/lib/python3.10/dist-packages/
+install -g radicale -m 640 radicale/config /etc/radicale/config
+head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > /etc/radicale/hestia-secret
+cp /etc/radicale/hestia-secret /etc/jmap-proxy/radicale-secret
+chown root:radicale /etc/radicale/hestia-secret; chmod 440 /etc/radicale/hestia-secret
+chown root:jmapproxy /etc/jmap-proxy/radicale-secret; chmod 440 /etc/jmap-proxy/radicale-secret
+chown radicale:radicale /var/lib/radicale/collections; chmod 750 /var/lib/radicale/collections
+systemctl enable --now radicale
+```
+
 ## The pieces in this directory
 
 | File | Goes to | For |
 | --- | --- | --- |
 | `dovecot-00-shared-mailboxes-plugins.conf`, `dovecot-99-shared-mailboxes.conf` | `/etc/dovecot/conf.d/` | ACL plugin and the `shared/` namespace |
 | `dovecot-virtual-All` | `/etc/dovecot/virtual/All/dovecot-virtual` | The proxy's view of a mailbox, without other people's |
-| `jmap-proxy-hestia.patch`, then `jmap-proxy-shared-mailboxes.patch` | the JMAP proxy's source | Sign-in, limits, sharing, pictures, contact list (see below) |
+| `jmap-proxy-hestia.patch`, then `jmap-proxy-shared-mailboxes.patch` | the JMAP proxy's source | Sign-in, limits, sharing, pictures, contact list, the calendar (see below) |
 | `jmap-proxy.service.d-auth-log.conf`, `logrotate-jmap-proxy` | systemd drop-in, logrotate | The proxy's log of wrong passwords |
 | `fail2ban-*` | `/etc/fail2ban/` | Bans after wrong passwords at the proxy |
 | `nginx.conf.d-jmap-proxy.conf` | `/etc/nginx/conf.d/jmap-proxy.conf` | Rate limit, ban list and cache rules the mail templates use |
 | `jmap-folder-share`, `jmap-share.socket`, `jmap-share@.service` | `/usr/local/sbin/`, systemd | Lets a mailbox owner share a folder from MailCraft (the proxy has no rights of its own) |
-| `mailcraft-account.js`, `mailcraft-index.html` | `/opt/mailcraft-web/` | MailCraft's page: sign-in, sharing, folders, pictures, contact list, storage |
+| `mailcraft-account.js`, `mailcraft-index.html` | `/opt/mailcraft-web/` | MailCraft's page: sign-in, sharing, folders, pictures, contact list, calendar, storage |
 | `mailcraft-hestia.patch` | MailCraft's source | The changes MailCraft itself needs (see below) |
+| `radicale/` | `/etc/radicale/config`, `/usr/local/lib/python3.10/dist-packages/` | The calendar on the server: Radicale's settings and its sign-in for the proxy |
 | `hestia-mail-shares/` | `/opt/hestia-mail-shares/` | Keeps all of this in place across HestiaCP's own updates |
 
 ### The JMAP proxy
@@ -156,7 +184,8 @@ loaded before the program, which waits for `window.mailcraftSignedIn` (see `mail
 The patch adds: Share Folder (Folder tab), shared-folder mailboxes that list only what was shared,
 pictures on the web through the server, the organization's Address Book and Check Names, the From
 name from the panel, Internal and Confidential tags, a Confidential toggle when writing, and a
-phone layout (one screen at a time, 44-point touch rows, a tab bar) on screens under 700 points wide.
+phone layout (one screen at a time, 44-point touch rows, a tab bar) on screens under 700 points wide,
+and the calendar kept on the server (`crates/ui-egui/src/server_calendar.rs`).
 
 ### Staying in place across HestiaCP updates
 
@@ -188,6 +217,9 @@ Internal tag relies on it.
   made from its owner's own mailbox password: after that password changes the account is added
   again. They were tested against a Dovecot and Exim server only, not against Gmail or other
   large providers; Microsoft's accounts take no password sign-in and are refused by Microsoft.
+- A shared mailbox opened only to read keeps the read and flag marks made in it in the browser:
+  the mailbox itself is unchanged, and Send/Receive says it is up to date. A move or a deletion
+  there is refused for that message and put back.
 - Send-as is enforced by the JMAP proxy, not by Exim: another mail program signed in to the same
   server is not held to it.
 - The Internal tag says who sent a message, not that the server checked SPF or DMARC.
