@@ -48,6 +48,7 @@ on that server. Treat a second server as a test.
 | `v-list-web-firewall`, `v-add-web-firewall-rule`, `v-delete-web-firewall-rule`, `v-rebuild-web-firewall` | A user's block and allow lists per web domain, applied in nginx |
 | `v-change-mailcraft-accounts`, `v-list-mailcraft-accounts`, `v-rebuild-mailcraft-accounts` | Personal accounts in MailCraft: allowed or not, for the server, a user, a mail domain or a mailbox |
 | `v-add-sys-tachyon`, `v-delete-sys-tachyon` | The Tachyon webmail client (separate from the above) |
+| `v-update-sys-public-ip` | Follow a new public IP address from the internet provider (every 5 minutes, cron): when Cloudflare and ipify agree on a new address, replace the exact old address (nothing that only contains it) in Hestia's NAT address, web.conf, the DNS zones (serials go up), the firewall rules and vsftpd's passive address; rebuild them with Hestia's commands, update Cloudflare and the CrowdSec allowlist, log to `/var/log/ip-change.log` and email the administrator. `--dry-run [NEW_IP]` shows what would change |
 
 Sharing works between accounts of the same mail domain. The Inbox is not shared by itself: Dovecot
 gives what is granted on the Inbox to every folder without a list of its own
