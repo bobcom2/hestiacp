@@ -158,6 +158,32 @@ chown radicale:radicale /var/lib/radicale/collections; chmod 750 /var/lib/radica
 systemctl enable --now radicale
 ```
 
+## Devices and assets (security dashboard)
+
+The security dashboard (BezearOps) has a **Devices** section: phones, tablets and computers
+enrolled with a one-time code, whether each keeps to the device policy, and how each fact is known.
+Windows, Apple (iPhone, iPad, Mac) and Android management each stay off until the administrator
+turns them on. `hestia-mail-shares/android-app/` is the source of the Hestia app for Android
+(plain Java). Its signing key and `keystore.properties` are never in this repository: build with
+your own.
+
+The **Assets** part keeps what the business knows about the devices it owns:
+- status, who has it, where it is kept, cost, vendor and warranty
+- check-out and check-in, with an optional acceptance the person signs on a one-time link
+  (`/mdm/accept.php`)
+- straight-line depreciation
+- audits on an interval
+- repair and maintenance records
+- printable labels with a QR code and a Code 128 barcode
+
+These follow [Snipe-IT](https://github.com/grokability/snipe-it) (AGPL-3.0), kept as the fork
+[bobcom2/snipe-it](https://github.com/bobcom2/snipe-it) (branch `bezearops`). The features are
+written anew in this kit's Python and PHP: no Snipe-IT code is copied. Commands:
+`v-add-mdm-asset-checkout`, `v-add-mdm-asset-checkin`, `v-add-mdm-asset-audit`,
+`v-add-mdm-asset-repair`, `v-change-mdm-asset-repair`, `v-delete-mdm-asset-repair`,
+`v-change-mdm-asset-settings`, `v-list-mdm-asset-settings`, `v-list-mdm-asset-acceptance`,
+`v-change-mdm-asset-acceptance` and `v-change-mdm-asset`.
+
 ## The pieces in this directory
 
 | File | Goes to | For |
@@ -172,7 +198,8 @@ systemctl enable --now radicale
 | `mailcraft-account.js`, `mailcraft-index.html` | `/opt/mailcraft-web/` | MailCraft's page: sign-in, sharing, folders, pictures, contact list, calendar, storage |
 | `mailcraft-hestia.patch` | MailCraft's source | The changes MailCraft itself needs (see below) |
 | `radicale/` | `/etc/radicale/config`, `/usr/local/lib/python3.10/dist-packages/` | The calendar on the server: Radicale's settings and its sign-in for the proxy |
-| `hestia-mail-shares/` | `/opt/hestia-mail-shares/` | Keeps all of this in place across HestiaCP's own updates |
+| `hestia-mail-shares/` | `/opt/hestia-mail-shares/` | Keeps all of this in place across HestiaCP's own updates; also the security dashboard and its Devices section |
+| `hestia-mail-shares/android-app/` | built on your own computer | The Hestia app for Android (Devices); bring your own signing key |
 
 ### The JMAP proxy
 
