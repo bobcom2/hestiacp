@@ -113,6 +113,15 @@ jobs:
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           title="The next HestiaCP no longer fits the kit"
+          # With the repository's issues turned off, the report stays in the run's summary and a
+          # warning: the sync itself worked, and the merge into mailcraft-sharing must still run.
+          if [ "$(gh api "repos/$GITHUB_REPOSITORY" --jq .has_issues)" != "true" ]; then
+            if [ "$FITS" != "0" ]; then
+              grep '^FAIL' "$RUNNER_TEMP/report.txt" | while read -r line; do echo "::warning::$line"; done
+              echo "::warning::$title (issues are turned off: see this run's summary)"
+            fi
+            exit 0
+          fi
           open=$(gh issue list --state open --search "\"$title\" in:title" --json number,title \
             --jq ".[] | select(.title == \"$title\") | .number" | head -1)
           if [ "$FITS" = "0" ]; then

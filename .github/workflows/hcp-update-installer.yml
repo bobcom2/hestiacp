@@ -1,0 +1,97 @@
+# Copies the kit (install/common/jmap-proxy on mailcraft-sharing) into the installer repository
+# bobcom2/hestia-mailcraft, each piece where the installer keeps it (.github/scripts/
+# hcp-installer-sync.py has the map). Runs on every push to mailcraft-sharing that changes the
+# kit, and by hand. What the installer has as a built or patched result (MailCraft, the JMAP
+# proxy) is only reported, as a warning, for a person to bring over.
+#
+# Needs the SYNC_TOKEN secret, with bobcom2/hestia-mailcraft among its repositories (Contents:
+# read and write).
+name: Kit into hestia-mailcraft
+
+on:
+  push:
+    branches: [mailcraft-sharing]
+    paths:
+      - "install/common/jmap-proxy/**"
+      - ".github/scripts/hcp-installer-sync.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hcp-update-installer
+  cancel-in-progress: false
+
+jobs:
+  copy:
+    name: Copy the kit
+    if: github.repository == 'bobcom2/hestiacp'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.SYNC_TOKEN }}
+    steps:
+      - name: Token present
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::Add the SYNC_TOKEN secret (Settings > Secrets and variables > Actions)"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+        with:
+          ref: mailcraft-sharing
+          path: source
+          fetch-depth: 0
+
+      - name: Checkout the installer
+        uses: actions/checkout@v4
+        with:
+          repository: bobcom2/hestia-mailcraft
+          ref: main
+          path: installer
+          token: ${{ secrets.SYNC_TOKEN }}
+
+      - name: Copy
+        run: |
+          python3 source/.github/scripts/hcp-installer-sync.py source/install/common/jmap-proxy installer \
+            --report "$RUNNER_TEMP/report.md"
+          cat "$RUNNER_TEMP/report.md" >> "$GITHUB_STEP_SUMMARY"
+          grep '^- .*: ' "$RUNNER_TEMP/report.md" | sed 's/^- /::warning::/' || true
+
+      - name: Pieces to bring over by hand
+        if: github.event_name == 'push'
+        env:
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          cd source
+          git cat-file -e "$BEFORE" 2>/dev/null || exit 0
+          for f in jmap-proxy-hestia.patch jmap-proxy-shared-mailboxes.patch jmap-proxy.service.d-auth-log.conf; do
+            if ! git diff --quiet "$BEFORE" "$AFTER" -- "install/common/jmap-proxy/$f"; then
+              echo "::warning::$f changed: the JMAP proxy in hestia-mailcraft (files/opt/jmap-proxy) needs it by hand"
+              echo "- $f changed: bring it to files/opt/jmap-proxy by hand" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
+
+      - name: Commit and push
+        env:
+          SHA: ${{ github.sha }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          cd installer
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Nothing to push" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          subject=$(git -C ../source log -1 --format=%s "$SHA")
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -q -F - <<EOF
+          Kit from bobcom2/hestiacp ${SHA:0:9}: $subject
+
+          Copied by hcp-update-installer.yml ($RUN).
+          EOF
+          git push origin HEAD:main
+          echo "Pushed to hestia-mailcraft: $(git rev-parse --short HEAD)" >> "$GITHUB_STEP_SUMMARY"
