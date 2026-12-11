@@ -28,6 +28,13 @@ function ap_run($cmd, $ok) {
 	return $output;
 }
 
+// When a command refuses a form, the page shows what was typed again instead of the stored values
+function ap_keep($domain, $what) {
+	if (!empty($_SESSION["error_msg"])) {
+		$_SESSION["ap_form"] = ["domain" => $domain] + $what;
+	}
+}
+
 $domain_ok = (bool) preg_match('/^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z0-9-]{2,}$/', $v_domain);
 $q = $domain_ok ? quoteshellarg($v_domain) : "";
 
@@ -39,23 +46,30 @@ if (in_array($action, ["create", "settings", "env", "state", "deploy", "delete"]
 		quoteshellarg((string) ($_POST["v_version"] ?? "system")) . " " . quoteshellarg(trim((string) ($_POST["v_root"] ?? ""))) . " " .
 		quoteshellarg(trim((string) ($_POST["v_start"] ?? ""))),
 		sprintf(_("The app of %s has been made. Put its files in its folder (or set its Git repository), then Deploy."), $v_domain));
+	ap_keep($v_domain, ["set" => ["RUNTIME" => $runtime, "VERSION" => (string) ($_POST["v_version"] ?? ""),
+		"ROOT" => trim((string) ($_POST["v_root"] ?? "")), "START" => trim((string) ($_POST["v_start"] ?? ""))]]);
 } elseif ($action === "settings") {
 	$kv = [];
-	foreach (["VERSION", "ROOT", "START", "INSTALL", "BUILD", "MEMORY", "GIT_URL", "GIT_BRANCH", "ROUTE", "PATHS"] as $k) {
+	$set = [];
+	foreach (["VERSION", "ROOT", "START", "INSTALL", "BUILD", "MEMORY", "GIT_URL", "GIT_BRANCH", "ROUTE", "PATHS", "MAINT_NOTICE", "MAINT_BEFORE", "MAINT_AFTER",
+		"SCALE", "WORKERS", "WORKERS_MIN", "WORKERS_MAX", "POOL", "POOL_DB", "POOL_SIZE", "POOL_MAX"] as $k) {
 		if (isset($_POST["v_" . strtolower($k)])) {
 			$val = trim((string) $_POST["v_" . strtolower($k)]);
 			if ($k === "INSTALL" && $val === "custom") {
 				$val = trim((string) ($_POST["v_install_cmd"] ?? ""));
 			}
 			$kv[] = quoteshellarg($k . "=" . $val);
+			$set[$k] = $val;
 		}
 	}
 	ap_run("v-change-web-app " . $ap_user . " " . $q . " " . implode(" ", $kv), _("The app's settings have been saved."));
+	ap_keep($v_domain, ["set" => $set]);
 } elseif ($action === "env") {
 	$tmp = tempnam("/tmp", "happ");
 	chmod($tmp, 0600);
 	file_put_contents($tmp, (string) ($_POST["v_env"] ?? ""));
 	ap_run("v-change-web-app-env " . $ap_user . " " . $q . " " . quoteshellarg($tmp), _("The app's variables have been saved."));
+	ap_keep($v_domain, ["env" => (string) ($_POST["v_env"] ?? "")]);
 	if (file_exists($tmp)) {
 		@unlink($tmp);
 	}
@@ -92,6 +106,21 @@ if (in_array($action, ["create", "settings", "env", "state", "deploy", "delete"]
 		}
 	} else {
 		ap_run("v-delete-sys-nodejs " . $major, sprintf(_("Node.js %s has been removed."), $major));
+	}
+	$back = "/list/apps/";
+} elseif ($action === "go_add" || $action === "go_delete") {
+	$ver = (string) ($_POST["v_major"] ?? "");
+	if (!$ap_admin) {
+		$_SESSION["error_msg"] = _("Only administrators can do this.");
+	} elseif (!preg_match('/^1\.\d{1,3}$/', $ver)) {
+		$_SESSION["error_msg"] = _("Invalid version.");
+	} elseif ($action === "go_add") {
+		$out = ap_run("v-add-sys-go " . $ver, "");
+		if (empty($_SESSION["error_msg"])) {
+			$_SESSION["ok_msg"] = sprintf(_("Go %s has been installed (%s)."), $ver, trim(implode("", $out)));
+		}
+	} else {
+		ap_run("v-delete-sys-go " . $ver, sprintf(_("Go %s has been removed."), $ver));
 	}
 	$back = "/list/apps/";
 } else {
