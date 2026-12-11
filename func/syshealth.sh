@@ -466,6 +466,16 @@ function syshealth_repair_system_config() {
 		echo "[ ! ] Adding missing variable to hestia.conf: PHPMYADMIN_KEY ('')"
 		$BIN/v-change-sys-config-value "PHPMYADMIN_KEY" ""
 	fi
+	# Create postmaster@, webmaster@, abuse@ on new mail domains (off on existing servers)
+	if [[ -z $(check_key_exists 'MAIL_ROLE_ACCOUNTS') ]]; then
+		echo "[ ! ] Adding missing variable to hestia.conf: MAIL_ROLE_ACCOUNTS ('no')"
+		$BIN/v-change-sys-config-value "MAIL_ROLE_ACCOUNTS" "no"
+	fi
+	# Domain whose role mailboxes receive this server's own system mail
+	if [[ -z $(check_key_exists 'SYSTEM_MAIL_DOMAIN') ]]; then
+		echo "[ ! ] Adding missing variable to hestia.conf: SYSTEM_MAIL_DOMAIN ('')"
+		$BIN/v-change-sys-config-value "SYSTEM_MAIL_DOMAIN" ""
+	fi
 	# Use SMTP server for hestia internal mail
 	if [[ -z $(check_key_exists 'USE_SERVER_SMTP') ]]; then
 		echo "[ ! ] Adding missing variable to hestia.conf: USE_SERVER_SMTP ('')"

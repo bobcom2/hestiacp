@@ -300,6 +300,30 @@ dovecot_login:
 ######################################################################
 begin routers
 
+# --- System mail for this host (root@, clamav@, postgres@ ...), Debian style.
+# Runs before the SMTP relay routers so it never leaves the server.
+system_aliases:
+  driver = redirect
+  domains = @
+  allow_fail
+  allow_defer
+  data = ${lookup{$local_part}lsearch{/etc/aliases}}
+  file_transport = address_file
+  pipe_transport = address_pipe
+
+system_localuser:
+  driver = accept
+  domains = @
+  check_local_user
+  transport = system_mail_spool
+
+system_unknown:
+  driver = redirect
+  domains = @
+  allow_fail
+  data = :fail: Unknown local user
+# --- end system mail
+
 send_via_unauthenticated_smtp_relay:
   driver = manualroute
   address_data = SMTP_RELAY_HOST:SMTP_RELAY_PORT
@@ -418,6 +442,16 @@ terminate_alias:
 #                      TRANSPORTS CONFIGURATION                      #
 ######################################################################
 begin transports
+
+# System mailboxes for this host: /var/mail/<user>
+system_mail_spool:
+  driver = appendfile
+  file = /var/mail/$local_part
+  delivery_date_add
+  envelope_to_add
+  return_path_add
+  group = mail
+  mode = 0660
 
 smtp_relay_smtp:
   driver = smtp

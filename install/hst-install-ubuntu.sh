@@ -2158,6 +2158,18 @@ s#  quota_directory = "${extract{5}{:}{${lookup{$local_part}lsearch{/etc/exim4/d
 	chmod 640 /etc/exim4/exim4.conf.template
 	chown root:Debian-exim /etc/exim4/srs.conf
 
+	# System mail for this host stays on the server (/var/mail): root goes to the
+	# admin user; postmaster/webmaster/abuse/clamav move to their mailboxes on
+	# SYSTEM_MAIL_DOMAIN once that mail domain is added (v-add-mail-domain-role-accounts)
+	grep -q "^root:" /etc/aliases || echo "root: $username" >> /etc/aliases
+	grep -q "^noreply:" /etc/aliases || echo "noreply: root" >> /etc/aliases
+	system_mail_domain="$servername"
+	if [[ "$servername" == *.*.* ]]; then
+		system_mail_domain="${servername#*.}"
+	fi
+	write_config_value "MAIL_ROLE_ACCOUNTS" "yes"
+	write_config_value "SYSTEM_MAIL_DOMAIN" "$system_mail_domain"
+
 	rm -rf /etc/exim4/domains
 	mkdir -p /etc/exim4/domains
 
