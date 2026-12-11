@@ -123,6 +123,12 @@ The per-domain lists are `geo` variables in `/etc/nginx/conf.d/hestia-web-firewa
 level, which would stop the http-level deny list of CrowdSec's nginx bouncer from applying to that domain.
 Mail is not split per domain: all mail domains share the same ports.
 
+CrowdSec's bans also reach visitors behind Cloudflare through an nginx deny list,
+`/etc/nginx/conf.d/crowdsec-bans.conf`, kept by `crowdsec/cs-nginx-ban.sh` (the hook of
+`crowdsec-custom-bouncer`, which calls it as `<add|del> <ip> <ttl> <scenario> <json>`; community-list bans are
+left out) and `crowdsec/cs-nginx-ban-apply`, which makes the changes noted about every 10 seconds with one check
+and one reload of nginx (`journalctl -t cs-nginx-ban-apply`). An address on CrowdSec's allowlist `hestia` (the server's own addresses, enrolled devices, the ones added in the panel) is never denied there, and a deny already there for one is taken out: the allowlist reaches nginx too. When CrowdSec doesn't answer, the bans go in as they are; `cs-nginx-ban-apply --sweep` takes allowlisted addresses out at once.
+
 ## The calendar on the server
 
 MailCraft's calendar is kept in the browser; this server keeps a copy of it, so every browser one
@@ -199,6 +205,7 @@ written anew in this kit's Python and PHP: no Snipe-IT code is copied. Commands:
 | `mailcraft-account.js`, `mailcraft-index.html` | `/opt/mailcraft-web/` | MailCraft's page: sign-in, sharing, folders, pictures, contact list, calendar, storage |
 | `mailcraft-hestia.patch` | MailCraft's source | The changes MailCraft itself needs (see below) |
 | `radicale/` | `/etc/radicale/config`, `/usr/local/lib/python3.10/dist-packages/` | The calendar on the server: Radicale's settings and its sign-in for the proxy |
+| `crowdsec/cs-nginx-ban.sh`, `crowdsec/cs-nginx-ban-apply` | `/usr/local/bin/`; the custom bouncer's `bin_path` is `cs-nginx-ban.sh` | CrowdSec's bans in nginx, never on an allowlisted address |
 | `hestia-mail-shares/` | `/opt/hestia-mail-shares/` | Keeps all of this in place across HestiaCP's own updates; also the security dashboard and its Devices section |
 | `hestia-mail-shares/android-app/` | built on your own computer | The Hestia app for Android (Devices); bring your own signing key |
 
