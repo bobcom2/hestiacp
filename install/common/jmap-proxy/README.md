@@ -213,7 +213,10 @@ it on for all) the person who asked cannot lift the wait.
 Secrets are kept sealed (AES-256-GCM) in `/var/lib/hestia-mfa/mfa.db` under the key
 `/usr/local/hestia/conf/mfa.key`: keep that key in the server's backups, without it no secret can be
 read. The proxy asks a root helper over a socket (`hestia-mfa.socket`, `v-ask-mailbox-security`),
-which `reapply.py` installs. Commands: `v-list-mailbox-mfa`, `v-reset-mailbox-mfa`,
+which `reapply.py` installs. That helper's unit and the installer's own
+(`hestia-mail-shares.service`) have `KillMode=process`: a note handed to the mail server as their
+last act is delivered, where systemd would otherwise end the delivery with the unit and leave the
+note for the next queue run. Commands: `v-list-mailbox-mfa`, `v-reset-mailbox-mfa`,
 `v-delete-mailbox-mfa-reset`, `v-lift-mailbox-mfa-wait`, `v-send-mailbox-identity-code`,
 `v-change-org-mfa-setting`, `v-change-mailbox-recovery` and `v-delete-mailbox-trusted-device`.
 
