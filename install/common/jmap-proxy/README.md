@@ -191,6 +191,31 @@ written anew in this kit's Python and PHP: no Snipe-IT code is copied. Commands:
 `v-change-mdm-asset-settings`, `v-list-mdm-asset-settings`, `v-list-mdm-asset-acceptance`,
 `v-change-mdm-asset-acceptance` and `v-change-mdm-asset`.
 
+## Mailbox authenticator
+
+A mailbox's owner sets up an authenticator app (TOTP), a personal email, a phone number and
+security questions on the Security page next to MailCraft (`https://webmail.<domain>/security.html`),
+linked from MailCraft's sign-in and from Roundcube's settings (plugin `hestia_security`). Once an app
+or a personal email is there, a webmail sign-in from an address the mailbox has not used, a new
+country, a VPN or hosting network, or after travel that is not possible asks for a code besides the
+password. A browser can be trusted for 30 days: it then skips the code when only the address is new.
+Wrong codes count for fail2ban like wrong passwords. A mailbox with neither is let in as before, and
+mail apps (IMAP, POP3, SMTP, CalDAV) are not asked.
+
+Lost phone: staff whose role has "Reset authenticators" ask for a reset in the security dashboard
+(Authenticators). It waits 24 hours; the owner is told and can stop it on the Security page. Staff
+with "Lift reset wait" end the wait after checking the owner (a call back to the number on file, a
+code to the personal email, security questions only on top of one of these), with a reason that is
+recorded. With the two-person rule (per organization, on by default; the main administrator can keep
+it on for all) the person who asked cannot lift the wait.
+
+Secrets are kept sealed (AES-256-GCM) in `/var/lib/hestia-mfa/mfa.db` under the key
+`/usr/local/hestia/conf/mfa.key`: keep that key in the server's backups, without it no secret can be
+read. The proxy asks a root helper over a socket (`hestia-mfa.socket`, `v-ask-mailbox-security`),
+which `reapply.py` installs. Commands: `v-list-mailbox-mfa`, `v-reset-mailbox-mfa`,
+`v-delete-mailbox-mfa-reset`, `v-lift-mailbox-mfa-wait`, `v-send-mailbox-identity-code`,
+`v-change-org-mfa-setting`, `v-change-mailbox-recovery` and `v-delete-mailbox-trusted-device`.
+
 ## The pieces in this directory
 
 | File | Goes to | For |
@@ -203,6 +228,8 @@ written anew in this kit's Python and PHP: no Snipe-IT code is copied. Commands:
 | `nginx.conf.d-jmap-proxy.conf` | `/etc/nginx/conf.d/jmap-proxy.conf` | Rate limit, ban list and cache rules the mail templates use |
 | `jmap-folder-share`, `jmap-share.socket`, `jmap-share@.service` | `/usr/local/sbin/`, systemd | Lets a mailbox owner share a folder from MailCraft (the proxy has no rights of its own) |
 | `mailcraft-account.js`, `mailcraft-index.html` | `/opt/mailcraft-web/` | MailCraft's page: sign-in, sharing, folders, pictures, contact list, calendar, storage |
+| `mailcraft-mfa.js`, `mailcraft-security.html`, `mailcraft-security.js` | `/opt/mailcraft-web/` as `mfa.js`, `security.html`, `security.js`, with `hestia-mail-shares/web/js/hcp-qr.js` as `qr.js` | The mailbox authenticator: the code prompt at sign-in and the mailbox's Security page |
+| `jmap-proxy-mfa.patch`, `mfa.py` | the JMAP proxy's source (after the other patches) | The mailbox authenticator at the proxy: a webmail sign-in that owes a code is held, and `/jmap/security` |
 | `mailcraft-hestia.patch` | MailCraft's source | The changes MailCraft itself needs (see below) |
 | `radicale/` | `/etc/radicale/config`, `/usr/local/lib/python3.10/dist-packages/` | The calendar on the server: Radicale's settings and its sign-in for the proxy |
 | `crowdsec/cs-nginx-ban.sh`, `crowdsec/cs-nginx-ban-apply` | `/usr/local/bin/`; the custom bouncer's `bin_path` is `cs-nginx-ban.sh` | CrowdSec's bans in nginx, never on an allowlisted address |

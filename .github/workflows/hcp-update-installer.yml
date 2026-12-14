@@ -67,7 +67,7 @@ jobs:
         run: |
           cd source
           git cat-file -e "$BEFORE" 2>/dev/null || exit 0
-          for f in jmap-proxy-hestia.patch jmap-proxy-shared-mailboxes.patch jmap-proxy.service.d-auth-log.conf; do
+          for f in jmap-proxy-hestia.patch jmap-proxy-shared-mailboxes.patch jmap-proxy-admin-sso.patch jmap-proxy-login-log.patch jmap-proxy-mfa.patch jmap-proxy.service.d-auth-log.conf; do
             if ! git diff --quiet "$BEFORE" "$AFTER" -- "install/common/jmap-proxy/$f"; then
               echo "::warning::$f changed: the JMAP proxy in hestia-mailcraft (files/opt/jmap-proxy) needs it by hand"
               echo "- $f changed: bring it to files/opt/jmap-proxy by hand" >> "$GITHUB_STEP_SUMMARY"
