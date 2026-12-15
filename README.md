@@ -15,9 +15,70 @@
 > - email alerts: each user chooses what to be emailed about (certificates, backups, disk quota, websites; administrators also the server) and how often (`v-change-user-alerts`).
 >
 > What was added and its limits: [install/common/jmap-proxy/README.md](install/common/jmap-proxy/README.md).
-> To install it on a server, use the kit's 26.04 branch: [bobcom2/hestia-mailcraft `main-26.04`](https://github.com/bobcom2/hestia-mailcraft/tree/main-26.04)
-> (`git clone --branch main-26.04 https://github.com/bobcom2/hestia-mailcraft`). MailCraft's matching branch: [bobcom2/mailcraft `hestia-26.04`](https://github.com/bobcom2/mailcraft/tree/hestia-26.04).
-> Everything below is HestiaCP's own README.
+> To install it on a server: [Installing this fork on Ubuntu 26.04](#installing-this-fork-on-ubuntu-2604), just below. The kit's 26.04 branch is
+> [bobcom2/hestia-mailcraft `main-26.04`](https://github.com/bobcom2/hestia-mailcraft/tree/main-26.04), and MailCraft's matching branch is [bobcom2/mailcraft `hestia-26.04`](https://github.com/bobcom2/mailcraft/tree/hestia-26.04).
+> Everything after that section is HestiaCP's own README.
+
+## Installing this fork on Ubuntu 26.04
+
+A new server takes three steps, all as root on it. **Not yet tried on a real 26.04 server**: do it
+first on a test server, and keep a backup. For Ubuntu 22.04, use the branch `mailcraft-sharing` and
+the kit's `main` instead.
+
+### 1. HestiaCP
+
+HestiaCP's own package, installed with this fork's copy of HestiaCP's Ubuntu installer. Start that
+script directly: HestiaCP's usual `hst-install.sh` downloads the official one, which leaves out this
+fork's one change to it (the host's system mail stays on the server, and postmaster, webmaster and
+abuse get mailboxes on the server's mail domain once it is added). HestiaCP 1.10.10's installer
+takes Ubuntu 26.04, and every package source it uses serves it.
+
+```
+wget https://raw.githubusercontent.com/bobcom2/hestiacp/mailcraft-sharing-26.04/install/hst-install-ubuntu.sh
+bash hst-install-ubuntu.sh --apache yes --phpfpm yes --named yes --exim yes --dovecot yes \
+    --mysql yes --postgresql yes --vsftpd yes --iptables yes --fail2ban yes
+```
+
+It asks for the server's name, the administrator's email address and password, and takes 20 to
+30 minutes, most of it installing packages.
+
+- PostgreSQL comes from PostgreSQL's own repository, in its newest version (Ubuntu's own is 18).
+  Dumps from an older PostgreSQL, such as a 22.04 server's 19, load into it.
+- The script compares itself with HestiaCP's current release and stops when they differ. It is
+  1.10.10 on both sides today; after a new HestiaCP release, this fork's copy needs that release
+  first.
+- Ubuntu's WSL image has an empty `admin` group, and the installer then refuses the user name
+  `admin`: `groupdel admin` first, or pick another name.
+
+Then add one of the server's mail domains in the panel (*Mail › Add Mail Domain*): the kit needs one.
+
+### 2. The kit
+
+MailCraft, the mail proxy, shared mailboxes and folders, the contact list, the security dashboard
+and the rest, from [bobcom2/hestia-mailcraft `main-26.04`](https://github.com/bobcom2/hestia-mailcraft/tree/main-26.04)
+(its README has the options):
+
+```
+git clone --branch main-26.04 https://github.com/bobcom2/hestia-mailcraft
+cd hestia-mailcraft
+./install.sh --check            # says whether the server can take it; changes nothing
+./install.sh example.com        # example.com: the mail domain added in step 1
+```
+
+Then, in the HestiaCP panel: *Mail › edit a mail domain › Webmail Client › MailCraft*.
+
+### 3. This fork's own HestiaCP changes
+
+This fork also changes some of HestiaCP's own commands and pages beyond the kit. They come with
+the kit's updates, from this branch. On Ubuntu 26.04 those updates take only a branch with 26.04
+in its name, so that an update can't put the 22.04 kit back. Set their source once:
+
+```
+v-change-sys-patches kit-source bobcom2/hestiacp mailcraft-sharing-26.04 install/common/jmap-proxy
+```
+
+Then, in the security dashboard: *Patches*, and install the newest commit. From then on the
+dashboard shows each new commit on this branch, and installs it when asked.
 
 <h1 align="center"><a href="https://www.hestiacp.com/">Hestia Control Panel</a></h1>
 
@@ -75,6 +136,9 @@ Project infrastructure is partly provided by [infrahost](https://infrahost.ch/en
 - Hestia Control Panel in combination with OpenVZ 7 or lower might have issues with DNS and/or firewall. If you use a Virtual Private Server we strongly advice you to use something based on KVM or LXC!
 
 ## Installing Hestia Control Panel
+
+> **On this fork:** to install this fork, follow [Installing this fork on Ubuntu 26.04](#installing-this-fork-on-ubuntu-2604)
+> at the top instead. The steps below install the official HestiaCP.
 
 - **NOTE:** You must install Hestia Control Panel on top of a fresh operating system installation to ensure proper functionality.
 
