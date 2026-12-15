@@ -155,7 +155,7 @@ Accounts › Add Account › Other › Add CalDAV Account, with `webmail.<domain
 
 ```
 apt install radicale
-install -m 644 radicale/radicale_hestia_auth.py /usr/local/lib/python3.10/dist-packages/
+install -m 644 radicale/radicale_hestia_auth.py /usr/local/lib/python3.$(python3 -c 'import sys; print(sys.version_info[1])')/dist-packages/
 install -g radicale -m 640 radicale/config /etc/radicale/config
 head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > /etc/radicale/hestia-secret
 cp /etc/radicale/hestia-secret /etc/jmap-proxy/radicale-secret
@@ -402,6 +402,30 @@ In the dashboard (Restore tests): the state of the server backup, its last run, 
 Limits: a dump is as good as the moment it was made, and a restore test opens the dumps, it does
 not start the services from them. Rebuilding a whole server from this backup is a job by hand,
 with the inventory lists as the guide.
+
+## Ubuntu 26.04 (branch ubuntu-26.04)
+
+This branch makes the kit run on Ubuntu 26.04 as well as on 22.04. Not yet tried on a real 26.04
+server: the first test is a rehearsal install.
+
+- **Dovecot 2.4** wants its settings in new words. `hestia-mail-shares/dovecot-2.4/` holds the
+  shared mailboxes (ACL plugin, `shared/` namespace, the list of shares) and the JMAP proxy's
+  all-mail views in 2.4's form. `reapply.py` (step `dovecot24`) puts them in place on a 2.4 server
+  only and takes them back if `doveconf` refuses them; on 2.3 nothing changes. Mail, ACL files
+  and `.shared-mailboxes` stay where they are, so shares carry over. `sso-dovecot-setup.sh` and the
+  mail app check (`99-zz-hestia-policy.conf`) write the 2.4 form on 2.4.
+- **Logs:** failed mail sign-ins (2.4: "Login aborted") and SSH sign-ins (`sshd-session`) are read
+  in both wordings; `doveadm who` is read by its header.
+- **Radicale 3.6** calls `_login()`; the plugin works with 3.0 and 3.6.
+- **Python 3.14:** an app's `.venv` made by another Python is made again on its next deploy;
+  clock and certificate dates are read the current way.
+- **PHP 8.5:** the mail app plugins read the response headers the 8.4+ way; kit updates check panel
+  files with Hestia's own PHP.
+
+Still to check on the first 26.04 server: PostgreSQL 19 from PostgreSQL's repository (Ubuntu has 18),
+the JMAP proxy's own venv made again on 3.14, Exim's sign-in through Dovecot 2.4, Windows devices
+importing their certificate file, the relay's stricter certificate checks, the CrowdSec iptables
+bouncer, and `apt list --upgradable` for the patch manager.
 
 ## The pieces in this directory
 
