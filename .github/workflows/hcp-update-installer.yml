@@ -1,8 +1,9 @@
 # Copies the kit (install/common/jmap-proxy on mailcraft-sharing) into the installer repository
 # bobcom2/hestia-mailcraft, each piece where the installer keeps it (.github/scripts/
 # hcp-installer-sync.py has the map). Runs on every push to mailcraft-sharing that changes the
-# kit, and by hand. What the installer has as a built or patched result (MailCraft, the JMAP
-# proxy) is only reported, as a warning, for a person to bring over.
+# kit, and by hand. The kit for Ubuntu 26.04 keeps to its own branches: mailcraft-sharing-26.04
+# here goes to main-26.04 there, never to main. What the installer has as a built or patched
+# result (MailCraft, the JMAP proxy) is only reported, as a warning, for a person to bring over.
 #
 # Needs the SYNC_TOKEN secret, with bobcom2/hestia-mailcraft among its repositories (Contents:
 # read and write).
@@ -10,7 +11,7 @@ name: Kit into hestia-mailcraft
 
 on:
   push:
-    branches: [mailcraft-sharing]
+    branches: [mailcraft-sharing, mailcraft-sharing-26.04]
     paths:
       - "install/common/jmap-proxy/**"
       - ".github/scripts/hcp-installer-sync.py"
@@ -20,7 +21,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: hcp-update-installer
+  group: hcp-update-installer-${{ github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -30,6 +31,9 @@ jobs:
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ secrets.SYNC_TOKEN }}
+      # this branch, and the installer's branch it goes to
+      SOURCE_BRANCH: ${{ github.ref_name == 'mailcraft-sharing-26.04' && 'mailcraft-sharing-26.04' || 'mailcraft-sharing' }}
+      INSTALLER_BRANCH: ${{ github.ref_name == 'mailcraft-sharing-26.04' && 'main-26.04' || 'main' }}
     steps:
       - name: Token present
         run: |
@@ -40,7 +44,7 @@ jobs:
 
       - uses: actions/checkout@v4
         with:
-          ref: mailcraft-sharing
+          ref: ${{ env.SOURCE_BRANCH }}
           path: source
           fetch-depth: 0
 
@@ -48,7 +52,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: bobcom2/hestia-mailcraft
-          ref: main
+          ref: ${{ env.INSTALLER_BRANCH }}
           path: installer
           token: ${{ secrets.SYNC_TOKEN }}
 
@@ -89,9 +93,9 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -q -F - <<EOF
-          Kit from bobcom2/hestiacp ${SHA:0:9}: $subject
+          Kit from bobcom2/hestiacp $SOURCE_BRANCH ${SHA:0:9}: $subject
 
           Copied by hcp-update-installer.yml ($RUN).
           EOF
-          git push origin HEAD:main
-          echo "Pushed to hestia-mailcraft: $(git rev-parse --short HEAD)" >> "$GITHUB_STEP_SUMMARY"
+          git push origin "HEAD:$INSTALLER_BRANCH"
+          echo "Pushed to hestia-mailcraft $INSTALLER_BRANCH: $(git rev-parse --short HEAD)" >> "$GITHUB_STEP_SUMMARY"

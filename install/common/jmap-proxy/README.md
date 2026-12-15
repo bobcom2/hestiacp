@@ -408,6 +408,12 @@ with the inventory lists as the guide.
 This branch makes the kit run on Ubuntu 26.04 as well as on 22.04. Not yet tried on a real 26.04
 server: the first test is a rehearsal install.
 
+The 26.04 kit keeps to branches of its own in the three forks: here `mailcraft-sharing-26.04`,
+bobcom2/hestia-mailcraft `main-26.04` (the installer; `hcp-update-installer.yml` copies this
+branch there, never to `main`), bobcom2/mailcraft `hestia-26.04`. On Ubuntu 26.04 the kit's
+updates take only a branch with 26.04 in its name:
+`v-change-sys-patches kit-source bobcom2/hestiacp mailcraft-sharing-26.04 install/common/jmap-proxy`.
+
 - **Dovecot 2.4** wants its settings in new words. `hestia-mail-shares/dovecot-2.4/` holds the
   shared mailboxes (ACL plugin, `shared/` namespace, the list of shares) and the JMAP proxy's
   all-mail views (same file names as the installer's 2.3 ones) in 2.4's form. `reapply.py` (step `dovecot24`) puts them in place on a 2.4 server
