@@ -8,9 +8,12 @@ This fork of HestiaCP 1.10.10 adds two things to the mail side of the panel:
 - **Shared mailboxes, shared folders and an organization contact list**, managed from the panel's
   mail account pages and usable from MailCraft.
 
-It was built and tested on one server (Ubuntu, HestiaCP 1.10.10, Dovecot 2.3, Exim 4.95, nginx in
-front of Apache). **There is no one-step installer yet**: the files here are the pieces, as they run
-on that server. Treat a second server as a test.
+It was built and tested on one server (Ubuntu 22.04, HestiaCP 1.10.10, Dovecot 2.3, Exim 4.95, nginx
+in front of Apache). This branch, `mailcraft-sharing-26.04`, is the Ubuntu 26.04 version (Dovecot 2.4,
+Exim 4.99, Python 3.14, PHP 8.5; see *Ubuntu 26.04* below), not yet tried on a real 26.04 server.
+The files here are the pieces, as they run on a server; the installer is
+[bobcom2/hestia-mailcraft `main-26.04`](https://github.com/bobcom2/hestia-mailcraft/tree/main-26.04).
+Treat a second server as a test.
 
 ## What is in the panel
 
@@ -253,7 +256,7 @@ turns it off for everybody at the next sign-in.
 
 How each door asks:
 
-- **Mail apps**: Dovecot's auth policy (2.2.27 to 2.3) asks `hestia-policy.service`
+- **Mail apps**: Dovecot's auth policy (2.2.27 to 2.4; 2.4 has its own wording of the settings) asks `hestia-policy.service`
   (`lib/hcp_policy.py`, 127.0.0.1:8793) after the password was right; Exim's sign-ins go through
   Dovecot, so sending is covered. `reapply.py` writes `/etc/dovecot/conf.d/99-zz-hestia-policy.conf`
   and, for Dovecot and root only, `/etc/dovecot/hestia-policy.conf.ext` with the secret, checks that
@@ -437,7 +440,8 @@ bouncer, and `apt list --upgradable` for the patch manager.
 
 | File | Goes to | For |
 | --- | --- | --- |
-| `dovecot-00-shared-mailboxes-plugins.conf`, `dovecot-99-shared-mailboxes.conf` | `/etc/dovecot/conf.d/` | ACL plugin and the `shared/` namespace |
+| `dovecot-00-shared-mailboxes-plugins.conf`, `dovecot-99-shared-mailboxes.conf` | `/etc/dovecot/conf.d/` | ACL plugin and the `shared/` namespace (Dovecot 2.3) |
+| `hestia-mail-shares/dovecot-2.4/` | `/etc/dovecot/conf.d/`, `/etc/dovecot/virtual/All/` (put there by `reapply.py` on Dovecot 2.4) | The same for Dovecot 2.4 (Ubuntu 26.04), and the proxy's views, under the same file names |
 | `dovecot-virtual-All` | `/etc/dovecot/virtual/All/dovecot-virtual` | The proxy's view of a mailbox, without other people's |
 | `jmap-proxy-hestia.patch`, then `jmap-proxy-shared-mailboxes.patch` | the JMAP proxy's source | Sign-in, limits, sharing, pictures, contact list, the calendar (see below) |
 | `jmap-proxy.service.d-auth-log.conf`, `logrotate-jmap-proxy` | systemd drop-in, logrotate | The proxy's log of wrong passwords |
@@ -448,7 +452,7 @@ bouncer, and `apt list --upgradable` for the patch manager.
 | `mailcraft-mfa.js`, `mailcraft-security.html`, `mailcraft-security.js` | `/opt/mailcraft-web/` as `mfa.js`, `security.html`, `security.js`, with `hestia-mail-shares/web/js/hcp-qr.js` as `qr.js` | The mailbox authenticator: the code prompt at sign-in and the mailbox's Security page |
 | `jmap-proxy-mfa.patch`, `mfa.py` | the JMAP proxy's source (after the other patches) | The mailbox authenticator and the holds at the proxy: a webmail sign-in that owes a code or is held is refused, and `/jmap/security` |
 | `mailcraft-hestia.patch` | MailCraft's source | The changes MailCraft itself needs (see below) |
-| `radicale/` | `/etc/radicale/config`, `/usr/local/lib/python3.10/dist-packages/` | The calendar on the server: Radicale's settings and its sign-in for the proxy |
+| `radicale/` | `/etc/radicale/config`, `/usr/local/lib/python3.X/dist-packages/` (3.10 on Ubuntu 22.04, 3.14 on 26.04) | The calendar on the server: Radicale's settings and its sign-in for the proxy |
 | `crowdsec/cs-nginx-ban.sh`, `crowdsec/cs-nginx-ban-apply` | `/usr/local/bin/`; the custom bouncer's `bin_path` is `cs-nginx-ban.sh` | CrowdSec's bans in nginx, never on an allowlisted address |
 | `hestia-mail-shares/` | `/opt/hestia-mail-shares/` | Keeps all of this in place across HestiaCP's own updates; also the security dashboard and its Devices section, the held sign-ins (`lib/hcp_hold.py`, `lib/hcp_policy.py`), the server backup (`lib/hcp_serverbackup.py`) and the Roundcube and Tachyon plugins |
 | `hestia-mail-shares/android-app/` | built on your own computer | The Hestia app for Android (Devices); bring your own signing key |

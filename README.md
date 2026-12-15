@@ -1,7 +1,9 @@
 > **This is a fork of [HestiaCP](https://github.com/hestiacp/hestiacp) 1.10.10, not the official project.**
 > It is a modified version, changed since 29 November 2026 (each change is dated in the commit history),
 > and released, like HestiaCP, under the GNU General Public License version 3 (`LICENSE`).
-> The branch `mailcraft-sharing` adds, on the mail side of the panel:
+> This branch, `mailcraft-sharing-26.04`, is the **Ubuntu 26.04** version of `mailcraft-sharing` (Dovecot 2.4,
+> Python 3.14, PHP 8.5; not yet tried on a real 26.04 server; for Ubuntu 22.04 use `mailcraft-sharing`).
+> It adds, on the mail side of the panel:
 >
 > - [MailCraft](https://github.com/UCSLabs/mailcraft) as a webmail client (`v-add-sys-mailcraft`), served with a JMAP-to-IMAP proxy at `webmail.<domain>`;
 > - shared mailboxes and shared single folders between the accounts of a mail domain (read, manage, send as);
@@ -13,7 +15,8 @@
 > - email alerts: each user chooses what to be emailed about (certificates, backups, disk quota, websites; administrators also the server) and how often (`v-change-user-alerts`).
 >
 > What was added and its limits: [install/common/jmap-proxy/README.md](install/common/jmap-proxy/README.md).
-> To install it on a server, use the kit: [bobcom2/hestia-mailcraft](https://github.com/bobcom2/hestia-mailcraft).
+> To install it on a server, use the kit's 26.04 branch: [bobcom2/hestia-mailcraft `main-26.04`](https://github.com/bobcom2/hestia-mailcraft/tree/main-26.04)
+> (`git clone --branch main-26.04 https://github.com/bobcom2/hestia-mailcraft`). MailCraft's matching branch: [bobcom2/mailcraft `hestia-26.04`](https://github.com/bobcom2/mailcraft/tree/hestia-26.04).
 > Everything below is HestiaCP's own README.
 
 <h1 align="center"><a href="https://www.hestiacp.com/">Hestia Control Panel</a></h1>
@@ -131,7 +134,7 @@ apt-get upgrade
 ## Issues & Support Requests
 
 > **On this fork:** please don't report problems with what this fork adds (MailCraft, mailbox and folder
-> sharing, the contact list, web apps, and the other changes on the branch `mailcraft-sharing`) to the
+> sharing, the contact list, web apps, and the other changes on the branches `mailcraft-sharing` and `mailcraft-sharing-26.04`) to the
 > HestiaCP project, its forum or its issue tracker: they aren't theirs and they can't fix them. Report a
 > problem there only if it also happens on an official HestiaCP release.
 
