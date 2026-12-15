@@ -1527,7 +1527,9 @@ def dovecot24():
     files = [('00-shared-mailboxes-plugins.conf', '/etc/dovecot/conf.d/00-shared-mailboxes-plugins.conf'),
              ('99-shared-mailboxes.conf', '/etc/dovecot/conf.d/99-shared-mailboxes.conf')]
     if os.path.isdir('/etc/jmap-proxy'):
-        files += [('90-virtual-all.conf', '/etc/dovecot/conf.d/90-virtual-all.conf'),
+        # (the same names as the installer's 2.3 files, so one never stands beside the other)
+        files += [('01-jmap-proxy-plugins.conf', '/etc/dovecot/conf.d/01-jmap-proxy-plugins.conf'),
+                  ('99-jmap-proxy.conf', '/etc/dovecot/conf.d/99-jmap-proxy.conf'),
                   ('virtual-All', '/etc/dovecot/virtual/All/dovecot-virtual')]
     wanted = [(read(os.path.join(src, name)), path) for name, path in files if os.path.exists(os.path.join(src, name))]
     if len(wanted) != len(files):

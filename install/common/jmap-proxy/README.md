@@ -410,7 +410,7 @@ server: the first test is a rehearsal install.
 
 - **Dovecot 2.4** wants its settings in new words. `hestia-mail-shares/dovecot-2.4/` holds the
   shared mailboxes (ACL plugin, `shared/` namespace, the list of shares) and the JMAP proxy's
-  all-mail views in 2.4's form. `reapply.py` (step `dovecot24`) puts them in place on a 2.4 server
+  all-mail views (same file names as the installer's 2.3 ones) in 2.4's form. `reapply.py` (step `dovecot24`) puts them in place on a 2.4 server
   only and takes them back if `doveconf` refuses them; on 2.3 nothing changes. Mail, ACL files
   and `.shared-mailboxes` stay where they are, so shares carry over. `sso-dovecot-setup.sh` and the
   mail app check (`99-zz-hestia-policy.conf`) write the 2.4 form on 2.4.
