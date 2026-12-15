@@ -403,7 +403,7 @@ Limits: a dump is as good as the moment it was made, and a restore test opens th
 not start the services from them. Rebuilding a whole server from this backup is a job by hand,
 with the inventory lists as the guide.
 
-## Ubuntu 26.04 (branch ubuntu-26.04)
+## Ubuntu 26.04 (branch mailcraft-sharing-26.04)
 
 This branch makes the kit run on Ubuntu 26.04 as well as on 22.04. Not yet tried on a real 26.04
 server: the first test is a rehearsal install.
