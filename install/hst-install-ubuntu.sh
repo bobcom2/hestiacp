@@ -97,6 +97,7 @@ help() {
   -x, --exim              Install Exim          [yes|no]  default: yes
   -z, --dovecot           Install Dovecot       [yes|no]  default: yes
   -Z, --sieve             Install Sieve         [yes|no]  default: no
+  -T, --tachyon           Tachyon webmail       [yes|no]  default: yes
   -c, --clamav            Install ClamAV        [yes|no]  default: yes
   -t, --spamassassin      Install SpamAssassin  [yes|no]  default: yes
   -i, --iptables          Install iptables      [yes|no]  default: yes
@@ -281,6 +282,7 @@ for arg; do
 		--exim) args="${args}-x " ;;
 		--dovecot) args="${args}-z " ;;
 		--sieve) args="${args}-Z " ;;
+		--tachyon) args="${args}-T " ;;
 		--clamav) args="${args}-c " ;;
 		--spamassassin) args="${args}-t " ;;
 		--iptables) args="${args}-i " ;;
@@ -309,7 +311,7 @@ done
 eval set -- "$args"
 
 # Parsing arguments
-while getopts "a:w:v:j:k:m:M:g:d:x:z:Z:c:t:i:b:r:o:q:L:l:y:s:u:e:p:W:D:fh" Option; do
+while getopts "a:w:v:j:k:m:M:g:d:x:z:Z:T:c:t:i:b:r:o:q:L:l:y:s:u:e:p:W:D:fh" Option; do
 	case $Option in
 		a) apache=$OPTARG ;;        # Apache
 		w) phpfpm=$OPTARG ;;        # PHP-FPM
@@ -323,6 +325,7 @@ while getopts "a:w:v:j:k:m:M:g:d:x:z:Z:c:t:i:b:r:o:q:L:l:y:s:u:e:p:W:D:fh" Optio
 		x) exim=$OPTARG ;;          # Exim
 		z) dovecot=$OPTARG ;;       # Dovecot
 		Z) sieve=$OPTARG ;;         # Sieve
+		T) tachyon=$OPTARG ;;       # Tachyon webmail
 		c) clamd=$OPTARG ;;         # ClamAV
 		t) spamd=$OPTARG ;;         # SpamAssassin
 		i) iptables=$OPTARG ;;      # Iptables
@@ -396,6 +399,7 @@ set_default_value 'postgresql' 'no'
 set_default_value 'exim' 'yes'
 set_default_value 'dovecot' 'yes'
 set_default_value 'sieve' 'no'
+set_default_value 'tachyon' 'yes'
 if [ $memory -lt 1500000 ]; then
 	set_default_value 'clamd' 'no'
 	set_default_value 'spamd' 'no'
@@ -427,6 +431,7 @@ if [ "$exim" = 'no' ]; then
 fi
 if [ "$dovecot" = 'no' ]; then
 	sieve='no'
+	tachyon='no'
 fi
 if [ "$iptables" = 'no' ]; then
 	fail2ban='no'
@@ -676,6 +681,9 @@ if [ "$exim" = 'yes' ]; then
 		echo -n '   - Dovecot POP3/IMAP Server'
 		if [ "$sieve" = 'yes' ]; then
 			echo -n '+ Sieve'
+		fi
+		if [ "$tachyon" = 'yes' ]; then
+			echo -n ' + Tachyon webmail'
 		fi
 	fi
 fi
@@ -2321,6 +2329,39 @@ if ([ "$mysql" == 'yes' ] || [ "$mysql8" == 'yes' ]) && [ "$dovecot" == "yes" ];
 else
 	write_config_value "WEBMAIL_ALIAS" ""
 	write_config_value "WEBMAIL_SYSTEM" ""
+fi
+
+#----------------------------------------------------------#
+#                     Install Tachyon                      #
+#----------------------------------------------------------#
+
+# Min requirements Dovecot + PHP-FPM (Tachyon runs in the www pool, PHP 8.2+)
+if [ "$tachyon" = 'yes' ]; then
+	echo "[ * ] Installing Tachyon webmail..."
+	if [ -x "$HESTIA/bin/v-add-sys-tachyon" ] && $HESTIA/bin/v-add-sys-tachyon; then
+		# Keep the integration in place after Hestia updates (guard), and install new
+		# Tachyon releases with backup and rollback (autoupdate)
+		tc_src="$HESTIA_COMMON_DIR/tachyon"
+		install -m 755 -o root -g root "$tc_src/hestia-tachyon-guard" /usr/local/sbin/hestia-tachyon-guard
+		install -m 755 -o root -g root "$tc_src/tachyon-autoupdate" /usr/local/sbin/tachyon-autoupdate
+		install -m 644 -o root -g root "$tc_src/99hestia-tachyon" /etc/apt/apt.conf.d/99hestia-tachyon
+		install -m 644 -o root -g root "$tc_src/hestia-tachyon.cron" /etc/cron.d/hestia-tachyon
+		# Safe copy the guard restores from if a Hestia update removes a file
+		tc_share=/usr/local/share/hestia-tachyon
+		mkdir -p "$tc_share/bin" "$tc_share/templates/nginx" "$tc_share/templates/apache2"
+		cp -f "$HESTIA/bin/v-add-sys-tachyon" "$HESTIA/bin/v-delete-sys-tachyon" "$tc_share/bin/"
+		cp -f "$tc_src/install.php" "$tc_share/"
+		for tc_web in nginx apache2; do
+			cp -f "$HESTIA_INSTALL_DIR"/templates/mail/$tc_web/*tachyon* "$tc_share/templates/$tc_web/" 2> /dev/null
+		done
+		/usr/local/sbin/hestia-tachyon-guard --quiet > /dev/null 2>&1
+		if [ -z "$(grep "^WEBMAIL_ALIAS='..*'" $HESTIA/conf/hestia.conf)" ]; then
+			write_config_value "WEBMAIL_ALIAS" "webmail"
+		fi
+	else
+		echo "[ ! ] Tachyon could not be installed (no internet access to GitHub?)."
+		echo "      Install it later with: $HESTIA/bin/v-add-sys-tachyon"
+	fi
 fi
 
 #----------------------------------------------------------#

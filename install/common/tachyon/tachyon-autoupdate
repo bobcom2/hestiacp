@@ -7,7 +7,7 @@
 #    then checks that the new version renders a page, both through PHP and over
 #    HTTPS on a webmail domain.
 # 3. If the check fails, the backup is restored, so webmail keeps working.
-# The Hestia admin user gets a panel notification either way.
+# The Hestia admin (ROOT_USER) gets a panel notification either way.
 #
 # Run daily by /etc/cron.d/hestia-tachyon. Log: /var/log/hestia-tachyon.log
 #
@@ -15,6 +15,8 @@
 
 HESTIA=/usr/local/hestia
 BIN=$HESTIA/bin
+ROOT_USER=$(sed -n "s/^ROOT_USER='\(.*\)'$/\1/p" "$HESTIA/conf/hestia.conf" 2> /dev/null)
+ROOT_USER=${ROOT_USER:-admin}
 TC_DIR=/var/lib/tachyon
 BACKUP_DIR=/var/backups/tachyon
 KEEP_BACKUPS=3
@@ -27,7 +29,7 @@ ADD_MODE=""
 [ "${TACHYON_REINSTALL:-}" = "1" ] && ADD_MODE="force"
 
 log() { echo "$(date '+%F %T') update: $*" | tee -a "$LOG"; }
-notify_admin() { "$BIN/v-add-user-notification" admin "Tachyon webmail" "$1" > /dev/null 2>&1; }
+notify_admin() { "$BIN/v-add-user-notification" "$ROOT_USER" "Tachyon webmail" "$1" > /dev/null 2>&1; }
 installed_version() { ls -1 "$TC_DIR/tachyon/v" 2> /dev/null | sort -V | tail -n1; }
 version_gt() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n1)" = "$1" ]; }
 

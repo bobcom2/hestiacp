@@ -21,6 +21,8 @@
 # GUARD_ROOT lets the patch logic be tested against a copy of Hestia
 HESTIA=${GUARD_ROOT:-/usr/local/hestia}
 BIN=$HESTIA/bin
+ROOT_USER=$(sed -n "s/^ROOT_USER='\(.*\)'$/\1/p" "$HESTIA/conf/hestia.conf" 2> /dev/null)
+ROOT_USER=${ROOT_USER:-admin}
 SHARE=/usr/local/share/hestia-tachyon
 TC_DIR=/var/lib/tachyon
 LOG=${GUARD_LOG:-/var/log/hestia-tachyon.log}
@@ -35,7 +37,7 @@ log() {
 }
 
 notify_admin() {
-	"$BIN/v-add-user-notification" admin "Tachyon webmail" "$1" > /dev/null 2>&1
+	"$BIN/v-add-user-notification" "$ROOT_USER" "Tachyon webmail" "$1" > /dev/null 2>&1
 }
 
 [ "$(id -u)" = "0" ] || { echo "ERROR: must run as root"; exit 10; }
