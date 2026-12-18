@@ -1,0 +1,83 @@
+# The organization's address book in MailCraft's contact list (People's Address Book, Check Names):
+# titles, departments and phones of its people, and its groups, rooms and equipment, from the files
+# v-manage-calendars writes to /etc/jmap-proxy/addressbook (hcp_addressbook). Who is listed stays
+# the contact list's own choice. Apply in /opt/jmap-proxy (after jmap-proxy-shared-mailboxes.patch) with:
+# patch -p1 < jmap-proxy-addressbook.patch
+--- a/server.py
++++ b/server.py
+@@ -288,13 +288,74 @@
+     return {address: _directory['from_names'][address] for address in addresses if address in _directory['from_names']}
+ 
+ 
++# The organisation's address book, written by Hestia's v-manage-calendars (hcp_addressbook): one
++# file per mail domain, JSContact cards of its people (title, department, phone), its groups with
++# an address and its rooms and equipment. What it adds to the contact list; never who is in it.
++ADDRESS_BOOKS = os.getenv('ADDRESS_BOOKS', '/etc/jmap-proxy/addressbook')
++_books = {}
++_KINDS = {'group': 'list', 'location': 'other', 'device': 'other'}
++
++
++def address_book_of(domain):
++    """({address: card}, its state) of a mail domain's address book; empty when there is none."""
++    if not re.fullmatch(r'[a-z0-9.-]{1,253}', domain or '') or domain.startswith('.') or '..' in domain:
++        return {}, ''
++    path = os.path.join(ADDRESS_BOOKS, domain + '.json')
++    try:
++        at = os.stat(path).st_mtime_ns
++    except OSError:
++        _books.pop(domain, None)
++        return {}, ''
++    held = _books.get(domain)
++    if not held or held[0] != at:
++        try:
++            with open(path, encoding='utf-8') as f:
++                data = json.load(f)
++            cards = {}
++            for c in data.get('cards') or []:
++                email = next(iter((c.get('emails') or {}).values()), {}).get('address', '').lower()
++                if email:
++                    cards[email] = c
++            held = (at, cards, str(data.get('state') or ''))
++        except (OSError, ValueError, AttributeError):
++            held = (at, {}, '')
++        _books[domain] = held
++    return held[1], held[2]
++
++
++def _with_card(person, card):
++    """A contact list entry with what the address book knows of it (MailCraft's DirectoryPerson)."""
++    out = dict(person)
++    org = next(iter((card.get('organizations') or {}).values()), {})
++    title = next(iter((card.get('titles') or {}).values()), {})
++    phone = next(iter((card.get('phones') or {}).values()), {})
++    units = org.get('units') or []
++    out['kind'] = _KINDS.get(card.get('kind'), 'mailbox')
++    for key, value in (('company', org.get('name')), ('department', units[0].get('name') if units else ''),
++                       ('title', title.get('name')), ('phone', phone.get('number'))):
++        if value:
++            out[key] = str(value)[:200]
++    return out
++
++
+ async def directory(request):
+-    """The contact list of the organisation of who is signed in: the mailboxes of their mail domain."""
++    """The contact list of the organisation of who is signed in: the mailboxes of their mail domain,
++    with their titles, departments and phones, and its groups, rooms and equipment, from its address
++    book when it has one."""
+     if not request.user.is_authenticated:
+         return Response('Authentication required', 401, headers={'WWW-Authenticate': 'Basic realm="JMAP"'})
+     login = request.user.username.rpartition('*')[2].lower()
+     domain = login.rpartition('@')[2]
+     people, version = directory_of(domain)
++    cards, state = address_book_of(domain)
++    if cards:
++        listed = {p['email'] for p in people}
++        people = [_with_card(p, cards[p['email']]) if p['email'] in cards else p for p in people]
++        # groups, rooms and equipment: not mailboxes of their own, so not in the contact list
++        for email, c in sorted(cards.items()):
++            if email not in listed and c.get('kind') in _KINDS:
++                people.append(_with_card({'name': (c.get('name') or {}).get('full') or email, 'email': email}, c))
++        version = (version + int(state[:8] or '0', 16)) % 4000000000
+     return JSONResponse({'domain': domain, 'version': version, 'people': people})
+ 
+ 
