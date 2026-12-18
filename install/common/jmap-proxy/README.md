@@ -411,8 +411,8 @@ The kit runs on Ubuntu 26.04 as well as on 22.04, from the same branches: here `
 bobcom2/hestia-mailcraft `main` (the installer; `hcp-update-installer.yml` copies the kit there),
 bobcom2/mailcraft `hestia`. What differs is found on the server, as below. Until 18 December 2026
 26.04 had branches of its own (`mailcraft-sharing-26.04`, `main-26.04`, `hestia-26.04`); they were
-merged in, and a server still set to one of them is told to change its source:
-`v-change-sys-patches kit-source bobcom2/hestiacp mailcraft-sharing install/common/jmap-proxy`.
+merged in, and a server still set to one of them is told to change its source (or to delete
+`/usr/local/hestia/conf/kit-update.conf` and so use the default, these branches).
 
 - **Dovecot 2.4** wants its settings in new words. `hestia-mail-shares/dovecot-2.4/` holds the
   shared mailboxes (ACL plugin, `shared/` namespace, the list of shares) and the JMAP proxy's
