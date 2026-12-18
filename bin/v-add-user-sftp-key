@@ -60,13 +60,19 @@ fi
 # so create a new key owned by the user instead. Older versions also made a
 # 1024-bit key, which is too short today: such a key is made again. The file
 # manager's SFTP library (phpseclib 2) reads only RSA keys, so it stays RSA.
-key_bits=0
-if [ -f "${PRVKEY_FILE}" ] && [ ! -L "${PRVKEY_FILE}" ]; then
-	key_bits="$(user_exec ssh-keygen -l -f "${PRVKEY_FILE}" 2> /dev/null | awk '{print $1}')"
-	[[ "$key_bits" =~ ^[0-9]+$ ]] || key_bits=0
+new_key=false
+if [ ! -f "${PRVKEY_FILE}" ] || [ -L "${PRVKEY_FILE}" ]; then
+	new_key=true
+elif [ "$(stat -c '%U' -- "${PRVKEY_FILE}")" != "$user" ]; then
+	new_key=true
+else
+	key_bits=$(user_exec ssh-keygen -l -f "${PRVKEY_FILE}" 2> /dev/null | cut -d ' ' -f 1)
+	case "$key_bits" in
+		'' | *[!0-9]*) new_key=true ;;
+		*) [ "$key_bits" -lt 3072 ] && new_key=true ;;
+	esac
 fi
-if [ ! -f "${PRVKEY_FILE}" ] || [ -L "${PRVKEY_FILE}" ] \
-	|| [ "$(stat -c '%U' -- "${PRVKEY_FILE}")" != "$user" ] || [ "$key_bits" -lt 3072 ]; then
+if [ "$new_key" = true ]; then
 	user_exec rm -f -- "${PRVKEY_FILE}" "${PUBKEY_FILE}"
 	user_exec ssh-keygen -q -b 3072 -t rsa -f "${PRVKEY_FILE}" -N ""
 	check_result $? "Unable to create file manager key"
