@@ -1037,9 +1037,9 @@ add_webmail_config() {
 		override_alias="mail.$domain"
 		override_alias_idn="mail.$domain_idn"
 	fi
-	# Mail apps' automatic setup (v-manage-mail-setup): the webmail also answers on autoconfig. and
-	# autodiscover.<domain>
-	if [ "$MAIL_SETUP_NAMES" = 'yes' ]; then
+	# Mail apps' automatic setup (v-manage-mail-setup): MailCraft's webmail also answers on
+	# autoconfig. and autodiscover.<domain> (its template is the one that answers the apps)
+	if [ "$MAIL_SETUP_NAMES" = 'yes' ] && [[ "$2" == *mailcraft* ]]; then
 		override_alias="${override_alias:+$override_alias }autoconfig.$domain autodiscover.$domain"
 		override_alias_idn="${override_alias_idn:+$override_alias_idn }autoconfig.$domain_idn autodiscover.$domain_idn"
 	fi
