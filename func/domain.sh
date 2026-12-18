@@ -990,6 +990,32 @@ set_mail_domain_conf_permissions() {
 }
 
 # Add webmail config
+# Mail apps' automatic setup (v-manage-mail-setup, MAIL_SETUP_NAMES='yes'): which of autoconfig. and
+# autodiscover.DOMAIN public DNS (1.1.1.1) sends where it sends mail.DOMAIN, comma-separated. Only
+# those go on the mail domain's certificate: a name Let's Encrypt can't check fails the request.
+mail_setup_names() {
+	local root mail_at name at out=""
+	[ "$MAIL_SETUP_NAMES" = 'yes' ] || return 0
+	command -v dig > /dev/null 2>&1 || return 0
+	root=$(idn2 --quiet "$1" 2> /dev/null || echo "$1")
+	mail_at=$(mail_setup_addresses "mail.$root")
+	[ -n "$mail_at" ] || return 0
+	for name in autoconfig autodiscover; do
+		at=$(mail_setup_addresses "$name.$root")
+		if [ "$at" = "$mail_at" ]; then
+			out="$out,$name.$1"
+		fi
+	done
+	echo "${out#,}"
+}
+
+mail_setup_addresses() {
+	{
+		dig +short +time=3 +tries=1 A "$1" @1.1.1.1 2> /dev/null
+		dig +short +time=3 +tries=1 AAAA "$1" @1.1.1.1 2> /dev/null
+	} | grep -E '^[0-9a-fA-F.:]+$' | grep -E '[.:]' | sort -u | tr '\n' ' '
+}
+
 add_webmail_config() {
 	mkdir -p "$HOMEDIR/$user/conf/mail/$domain"
 	conf="$HOMEDIR/$user/conf/mail/$domain/$1.conf"
@@ -1006,9 +1032,16 @@ add_webmail_config() {
 	ssl_ca="$HOMEDIR/$user/conf/mail/$domain/ssl/$domain.ca"
 
 	override_alias=""
+	override_alias_idn=""
 	if [ "$WEBMAIL_ALIAS" != "mail" ]; then
 		override_alias="mail.$domain"
 		override_alias_idn="mail.$domain_idn"
+	fi
+	# Mail apps' automatic setup (v-manage-mail-setup): the webmail also answers on autoconfig. and
+	# autodiscover.<domain>
+	if [ "$MAIL_SETUP_NAMES" = 'yes' ]; then
+		override_alias="${override_alias:+$override_alias }autoconfig.$domain autodiscover.$domain"
+		override_alias_idn="${override_alias_idn:+$override_alias_idn }autoconfig.$domain_idn autodiscover.$domain_idn"
 	fi
 
 	# Note: Removing or renaming template variables will lead to broken custom templates.

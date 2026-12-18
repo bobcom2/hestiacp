@@ -154,6 +154,15 @@ if [ -n "$mail" ]; then
 	webmail=$(get_object_value "mail" "DOMAIN" "$root_domain" '$WEBMAIL')
 	if [ -n "$webmail" ]; then
 		aliases="$WEBMAIL_ALIAS.$root_domain"
+		# Mail apps' automatic setup (v-manage-mail-setup): autoconfig. and autodiscover.<domain>
+		# on the same certificate, those DNS sends here
+		setup_names=""
+		if declare -F mail_setup_names > /dev/null; then
+			setup_names=$(mail_setup_names "$root_domain")
+		fi
+		if [ -n "$setup_names" ]; then
+			aliases="$aliases,$setup_names"
+		fi
 	fi
 else
 	parse_object_kv_list $(grep "DOMAIN='$domain'" $USER_DATA/web.conf)

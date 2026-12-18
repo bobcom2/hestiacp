@@ -1,0 +1,25 @@
+# Mail apps that set themselves up (v-manage-mail-setup): Thunderbird's and eM Client's autoconfig,
+# Outlook's Autodiscover, and a page with the settings and a profile for Apple devices (mailsetup.py,
+# copied beside server.py). Apply in /opt/jmap-proxy (after jmap-proxy-addressbook.patch) with:
+# patch -p1 < jmap-proxy-mailsetup.patch
+--- a/server.py
++++ b/server.py
+@@ -23,6 +23,7 @@
+ import pictures
+ import calendar_store
+ import dav
++import mailsetup
+ 
+ BASEURL = os.getenv('BASEURL', 'http://127.0.0.1:8888')
+ 
+@@ -502,6 +503,10 @@
+     Route('/download/{accountId}/{blobId}/{name}', download),
+     Route('/.well-known/jmap', well_known_jmap),
+     Route('/session', well_known_jmap),
++    Route('/setup/', mailsetup.page),
++    Route('/setup/autoconfig', mailsetup.autoconfig),
++    Route('/setup/autodiscover', mailsetup.autodiscover, methods=["GET", "POST"]),
++    Route('/setup/apple', mailsetup.apple),
+ ]
+ 
+ middleware = [
