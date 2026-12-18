@@ -405,6 +405,85 @@ Limits: a dump is as good as the moment it was made, and a restore test opens th
 not start the services from them. Rebuilding a whole server from this backup is a job by hand,
 with the inventory lists as the guide.
 
+## The directory
+
+Every mail domain becomes an organization in a Samba domain controller, and every mailbox a
+person in it (`lib/hcp_directory.py`). It is the ground for signing in elsewhere with a mailbox
+(Phase 2) and for joining Windows PCs (Phase 4). In this phase nobody can sign in with a person
+made here: each gets a long random password that is never kept.
+
+**Setting it up**, one stage at a time (`v-setup-directory`):
+
+| Stage | What it does |
+| --- | --- |
+| `bridge` | The LAN card goes into a bridge `br0` with the card's hardware address, so the router gives the server the same address. Applied with `netplan try`: it goes back by itself after 120 seconds unless Enter is pressed. Run it at the machine. A copy of the network files and an `undo.sh` go to `/root/backup-directory-bridge-TIME`. |
+| `incus` | Incus from Ubuntu's repository, a storage pool on the system disk and a profile `lan` on `br0`. |
+| `dc ADDRESS/PREFIX GATEWAY` | The container `dc` (1.5 GB, 2 CPUs) with Samba as the domain controller of `WINDOWS_NAME.MAIN_DOMAIN`, answering the LAN only. Then the two folders the sync keeps (`OU=Organizations`, `OU=Removed`), the sync's account `hcp-sync` with rights on those two folders and nothing else, and the settings. The administrator's password goes to `conf/directory-admin.key`, the sync's to `conf/directory-sync.key` (0600; never printed). |
+| `lab`, `lab-remove` | A test domain controller `lab-dc` (realm `LAB.TEST`) on a network of its own with no way to the LAN, for `v-test-directory-lab`. |
+
+Set `MAIN_DOMAIN` and `WINDOWS_NAME` first (`v-change-directory-setting`): the Windows domain's
+name is not changed once the sync has made something. The update repair then puts a forward
+into BIND, so the server finds the domain (`/etc/bind/named.conf.hcp-directory`; nothing is
+published). LAN PCs that use the domain ask the domain controller directly.
+
+**What is kept in step:** an organization per mail domain (`OU=example.com`; the Hestia account
+that holds the domain is its owner), a person per mailbox (the
+email address to sign in with, a short Windows name made once and never given again, the
+mailbox's Name), a service entry for the role mailboxes (postmaster, webmaster, abuse, noreply,
+clamav), and groups: everyone at each mail domain, each shared mailbox with the people it is
+shared with, each alias with its mailboxes, and the role groups Organization admins, Help desk and
+Auditors. The owning account's contact email, in its own domain's organization, is an
+Organization admin by itself; the rest are picked in BezearOps (`v-change-directory-role`). A suspended mailbox, domain or account disables
+its people. A deleted mailbox disables its person and moves it to `OU=Removed`; it is deleted
+after 30 days (`GRACE_DAYS`) and comes back as the same person if the mailbox does.
+
+**What the sync never does:** it changes only objects carrying its mark (`adminDescription`
+`hcp-directory:...`) inside its two folders. Groups made by hand (`v-add-directory-group`) are
+left alone; the role groups' members are the sync's (one added in the directory itself is taken
+out again). A mark found twice, or outside the two folders, is left
+alone and reported. A domain moved to another account (its mailboxes still there) keeps its
+organization, people, role picks and units. A domain deleted and then added again by another
+account starts afresh: a person still in `OU=Removed` becomes a new person (the old one is retired
+with no group, sign-in name or mail address left), and the old role picks and units are dropped. Hestia's files that cannot be read stop the run. A run that
+would remove at least 5 people and more than a quarter of them, or everyone, changes nothing
+until `v-sync-directory now force`.
+
+**Units:** each organization can have units, folders of its own for its people such as Sales or IT
+(`v-add-directory-unit`, `v-change-directory-unit`, `v-delete-directory-unit`;
+`v-list-directory-organizations` lists them with the role picks). A person in a unit stays the
+same person. The panel's certificate request offers the units of the account's domains as its Organization Unit
+(which it now asks for; "IT" as before when left alone).
+
+**Running it:** `v-change-directory-setting SYNC plan`, then `v-sync-directory plan` lists what
+would be made and changes nothing. `SYNC on` lets it run by itself: a watcher on Hestia's command
+log starts it within seconds of a change, and a timer every minute looks for what was missed
+(and every 15 minutes at the directory itself). `v-list-directory-status` shows the last run and
+its failures; `v-list-directory-people` and `v-list-directory-groups` what is there;
+`v-change-directory-person` the profile fields (title, department, phone, manager in the same
+organization, a JPEG photo of at most 100 KB). Every change goes into the event log.
+
+**In BezearOps** (Directory, administrators only): the sync's state and last failures, **See
+what it would do**, **Sync now** (and past the brake, under the plan), the sync off, plan only or
+on, the settings, the backup with **Back up now**, the people with their profile fields and photo,
+and the groups.
+
+**On the Security page** (beside MailCraft), once the sync is on, each mailbox owner sees their
+entry in the directory and changes their own work phone and photo (questions `profile` and
+`set_profile` of `v-ask-mailbox-security`). The name, title, department and manager stay with
+the administrator.
+
+**Backup:** each night at 05:50 `v-backup-directory` runs `samba-tool domain backup offline` in the
+container and brings the file to `/var/lib/hestia-directory/backup` (the newest 7), where the
+server backup takes it. The weekly restore test opens the newest one and checks it holds the
+directory.
+
+**The way back:** `v-change-directory-setting SYNC off`, `incus stop dc`, and the bridge's
+`undo.sh`. Hestia and mail do not depend on the directory.
+
+Limits: the members of
+groups the sync keeps are the sync's (anyone added by hand is taken out again); the directory's
+database is not encrypted on disk until the drives are (ZFS, later).
+
 ## Ubuntu 26.04
 
 The kit runs on Ubuntu 26.04 as well as on 22.04, from the same branches: here `mailcraft-sharing`,

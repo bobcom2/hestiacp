@@ -48,6 +48,18 @@
 				<input type="text" class="form-control" name="v_org" id="v_org" value="<?= tohtml(trim($v_org, "'")) ?>">
 			</div>
 			<div class="u-mb20">
+				<label for="v_org_unit" class="form-label">
+					<?= tohtml( _("Organization Unit")) ?>
+				</label>
+				<input type="text" class="form-control" name="v_org_unit" id="v_org_unit" maxlength="64" value="<?= tohtml(trim($v_org_unit, "'")) ?>"<?php if (!empty($v_org_units)) echo ' list="v_org_units"'; ?>>
+				<?php if (!empty($v_org_units)) { ?>
+					<datalist id="v_org_units">
+						<?php foreach ($v_org_units as $unit_name) { ?><option value="<?= tohtml($unit_name) ?>"></option><?php } ?>
+					</datalist>
+					<small class="form-text"><?= tohtml(_("Your organization's units in the directory are offered.")) ?></small>
+				<?php } ?>
+			</div>
+			<div class="u-mb20">
 				<label for="v_key_algo" class="form-label"><?= tohtml( _("Key Type")) ?></label>
 				<select class="form-select" name="v_key_algo" id="v_key_algo">
 					<option value="ecdsa-256" <?php if ($v_key_algo === "ecdsa-256") echo 'selected'; ?>>ECDSA P-256 (<?= tohtml(_("recommended")) ?>)</option>

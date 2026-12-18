@@ -22,6 +22,22 @@ $v_org = "MyCompany Inc";
 $v_org_unit = "IT";
 $v_key_algo = "ecdsa-256";
 
+// The units of the account's organizations in the directory (one per mail domain; v-add-directory-unit), offered as the Organization Unit
+$v_org_units = [];
+if (is_file("/usr/local/hestia/bin/v-list-directory-organizations")) {
+	exec(HESTIA_CMD . "v-list-directory-organizations " . $user . " json", $units_out, $units_code);
+	$units_rows = $units_code === 0 ? json_decode(implode("", $units_out), true) : null;
+	foreach (is_array($units_rows) ? $units_rows : [] as $units_row) {
+		foreach ($units_row["UNITS"] ?? [] as $units_unit) {
+			$v_org_units[] = (string) $units_unit["NAME"];
+		}
+	}
+	// (one organization per mail domain: the account's domains may share a unit name)
+	$v_org_units = array_values(array_unique($v_org_units));
+	sort($v_org_units, SORT_NATURAL | SORT_FLAG_CASE);
+	unset($units_out, $units_code, $units_rows, $units_row, $units_unit);
+}
+
 // Back uri
 $_SESSION["back"] = "";
 
@@ -57,7 +73,16 @@ $v_country = $_POST["v_country"];
 $v_state = $_POST["v_state"];
 $v_locality = $_POST["v_locality"];
 $v_org = $_POST["v_org"];
+$v_org_unit = trim((string) ($_POST["v_org_unit"] ?? "")) ?: "IT";
 $v_key_algo = $_POST["v_key_algo"] ?? "ecdsa-256";
+
+// (it goes into the certificate's subject as /OU=...: no slash, equals sign or backslash)
+if (!preg_match('/^[A-Za-z0-9][A-Za-z0-9 ._&()-]{0,63}$/', $v_org_unit)) {
+	$_SESSION["error_msg"] = _("The Organization Unit is letters, digits, spaces and . _ & ( ) -, at most 64.");
+	render_page($user, $TAB, "generate_ssl");
+	unset($_SESSION["error_msg"]);
+	exit();
+}
 
 $valid_key_algos = ["ecdsa-256", "ecdsa-384", "rsa"];
 if (!in_array($v_key_algo, $valid_key_algos, true)) {
@@ -96,6 +121,7 @@ $v_country = quoteshellarg($_POST["v_country"]);
 $v_state = quoteshellarg($_POST["v_state"]);
 $v_locality = quoteshellarg($_POST["v_locality"]);
 $v_org = quoteshellarg($_POST["v_org"]);
+$v_org_unit_arg = quoteshellarg($v_org_unit);
 $v_key_algo = quoteshellarg($v_key_algo);
 
 exec(
@@ -112,7 +138,9 @@ exec(
 		$v_locality .
 		" " .
 		$v_org .
-		" IT " .
+		" " .
+		$v_org_unit_arg .
+		" " .
 		$v_aliases .
 		" json " .
 		$v_key_algo,
