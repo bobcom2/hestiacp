@@ -1,0 +1,98 @@
+--- /opt/jmap-proxy/dav.py
++++ /opt/jmap-proxy/dav.py
+@@ -7,8 +7,15 @@
+ 
+ Only the one calendar MailCraft keeps (/<address>/calendar/) is reachable: no other calendar or
+ address book is made, and the calendar itself can't be deleted or moved, only the events in it.
++
++Besides it: the calendars shared with the mailbox (rooms and equipment of its organization, the
++organization's shared calendars), as v-manage-calendars lists them in SHARED. They are shown
++in the mailbox's calendar home, so a calendar app finds them; what may be read or changed in them
++is Radicale's to decide (its rights file), never the proxy's.
+ """
++import json
+ import logging as log
++import os
+ import re
+ from urllib.parse import quote, unquote
+ 
+@@ -24,6 +31,32 @@
+ PASS_ON = ('depth', 'content-type', 'if-match', 'if-none-match', 'prefer', 'brief', 'accept')
+ GIVE_BACK = ('content-type', 'etag', 'dav', 'allow', 'last-modified', 'location')
+ ITEM = re.compile(r'[A-Za-z0-9_][A-Za-z0-9._@+=~-]{0,199}')
++SHARED = '/etc/jmap-proxy/calendars.json'
++_shared = (0.0, {})
++
++
++def shared_with(address):
++    """['/owner@domain/slug/', ...]: the calendars shared with ADDRESS (re-read when the file changes)."""
++    global _shared
++    try:
++        at = os.stat(SHARED).st_mtime
++        if at != _shared[0]:
++            with open(SHARED, encoding='utf-8') as f:
++                _shared = (at, json.load(f))
++    except (OSError, ValueError):
++        _shared = (0.0, {})
++    return [p for p in _shared[1].get(address, []) if isinstance(p, str)]
++
++
++def _splice(home, extra):
++    """HOME (a 207 multistatus) with the <response> elements of EXTRA (207s) added before its end."""
++    add = b''
++    for text in extra:
++        m = re.search(rb'<(?:[A-Za-z0-9]+:)?multistatus[^>]*>(.*)</(?:[A-Za-z0-9]+:)?multistatus>', text, re.S)
++        if m:
++            add += m.group(1)
++    end = home.rfind(b'</')
++    return home if not add or end < 0 else home[:end] + add + home[end:]
+ 
+ 
+ def _refused(text, status=403):
+@@ -52,7 +85,17 @@
+         path = '/'
+     else:
+         if segments[0].lower() != address:
+-            return _refused('Not yours', 404 if method in READ else 403)
++            # a calendar shared with the mailbox: its collection and its events, never more
++            mine = shared_with(address)
++            parts = segments[1:]
++            where_ = '/%s/%s/' % (segments[0].lower(), parts[0]) if parts else ''
++            if not parts or where_ not in mine or len(parts) > 2 or (len(parts) == 2 and (not ITEM.fullmatch(parts[1]) or path.endswith('/'))):
++                return _refused('Not yours', 404 if method in READ else 403)
++            allowed = READ | ({'PUT', 'DELETE'} if len(parts) == 2 else set())
++            if method not in allowed:
++                return _refused('Only the events of the calendar can be changed', 403)
++            path = '/' + '/'.join(quote(p, safe='@') for p in [segments[0].lower()] + parts) + ('' if len(parts) == 2 else '/')
++            return await _pass(request, method, path, address)
+         parts = segments[1:]
+         if not parts:
+             where = 'home'
+@@ -66,6 +109,10 @@
+         if method not in allowed:
+             return _refused('Only the events of the calendar can be changed', 403)
+         path = '/' + '/'.join(quote(p, safe='@') for p in [address] + parts) + ('' if where == 'event' else '/')
++    return await _pass(request, method, path, address, home=segments[1:] == [] and bool(segments))
++
++
++async def _pass(request, method, path, address, home=False):
+     if int(request.headers.get('content-length') or 0) > MOST_BODY:
+         return _refused('Too large', 413)
+     body = await request.body()
+@@ -83,6 +130,16 @@
+     except Exception:
+         log.exception('dav: the calendar server failed')
+         return _refused('The calendar server could not be reached', 502)
++    if home and method == 'PROPFIND' and status == 207 and (request.headers.get('depth') or '') == '1':
++        extra = []
++        for p in shared_with(address):
++            try:
++                st_, _, t_ = await calendar_store.passed_on('PROPFIND', p, address, body or None, dict(headers, Depth='0'))
++            except Exception:
++                continue
++            if st_ == 207:
++                extra.append(t_)
++        text = _splice(text, extra)
+     out = {k: v for k, v in answer.items() if k.lower() in GIVE_BACK}
+     out['Cache-Control'] = 'no-store'
+     return Response(text if method != 'HEAD' else b'', status, headers=out)
