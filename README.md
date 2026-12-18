@@ -1,8 +1,8 @@
-> **This is a fork of [HestiaCP](https://github.com/hestiacp/hestiacp) 1.10.10, not the official project.**
+> **This is a fork of [HestiaCP](https://github.com/hestiacp/hestiacp) 1.10.11, not the official project.**
 > It is a modified version, changed since 29 November 2026 (each change is dated in the commit history),
 > and released, like HestiaCP, under the GNU General Public License version 3 (`LICENSE`).
-> This branch, `mailcraft-sharing-26.04`, is the **Ubuntu 26.04** version of `mailcraft-sharing` (Dovecot 2.4,
-> Python 3.14, PHP 8.5; not yet tried on a real 26.04 server; for Ubuntu 22.04 use `mailcraft-sharing`).
+> This branch, `mailcraft-sharing`, runs on **Ubuntu 22.04 and 26.04** alike: what differs (Dovecot 2.3 or 2.4,
+> Python, PHP) is found on the server. The 26.04 branches were merged into it on 18 December 2026.
 > It adds, on the mail side of the panel:
 >
 > - [MailCraft](https://github.com/UCSLabs/mailcraft) as a webmail client (`v-add-sys-mailcraft`), served with a JMAP-to-IMAP proxy at `webmail.<domain>`;
@@ -15,26 +15,25 @@
 > - email alerts: each user chooses what to be emailed about (certificates, backups, disk quota, websites; administrators also the server) and how often (`v-change-user-alerts`).
 >
 > What was added and its limits: [install/common/jmap-proxy/README.md](install/common/jmap-proxy/README.md).
-> To install it on a server: [Installing this fork on Ubuntu 26.04](#installing-this-fork-on-ubuntu-2604), just below. The kit's 26.04 branch is
-> [bobcom2/hestia-mailcraft `main-26.04`](https://github.com/bobcom2/hestia-mailcraft/tree/main-26.04), and MailCraft's matching branch is [bobcom2/mailcraft `hestia-26.04`](https://github.com/bobcom2/mailcraft/tree/hestia-26.04).
+> To install it on a server: [Installing this fork](#installing-this-fork), just below. The kit's installer is
+> [bobcom2/hestia-mailcraft `main`](https://github.com/bobcom2/hestia-mailcraft/tree/main), and MailCraft's matching branch is [bobcom2/mailcraft `hestia`](https://github.com/bobcom2/mailcraft/tree/hestia).
 > Everything after that section is HestiaCP's own README.
 
-## Installing this fork on Ubuntu 26.04
+## Installing this fork
 
-A new server takes three steps, all as root on it. **Not yet tried on a real 26.04 server**: do it
-first on a test server, and keep a backup. For Ubuntu 22.04, use the branch `mailcraft-sharing` and
-the kit's `main` instead.
+A new server, Ubuntu 22.04 or 26.04, takes three steps, all as root on it. Do it first on a test
+server, and keep a backup.
 
 ### 1. HestiaCP
 
 HestiaCP's own package, installed with this fork's copy of HestiaCP's Ubuntu installer. Start that
 script directly: HestiaCP's usual `hst-install.sh` downloads the official one, which leaves out this
 fork's one change to it (the host's system mail stays on the server, and postmaster, webmaster and
-abuse get mailboxes on the server's mail domain once it is added). HestiaCP 1.10.10's installer
-takes Ubuntu 26.04, and every package source it uses serves it.
+abuse get mailboxes on the server's mail domain once it is added). HestiaCP 1.10.11's installer
+takes Ubuntu 22.04 and 26.04, and every package source it uses serves them.
 
 ```
-wget https://raw.githubusercontent.com/bobcom2/hestiacp/mailcraft-sharing-26.04/install/hst-install-ubuntu.sh
+wget https://raw.githubusercontent.com/bobcom2/hestiacp/mailcraft-sharing/install/hst-install-ubuntu.sh
 bash hst-install-ubuntu.sh --apache yes --phpfpm yes --named yes --exim yes --dovecot yes \
     --mysql yes --postgresql yes --vsftpd yes --iptables yes --fail2ban yes
 ```
@@ -45,7 +44,7 @@ It asks for the server's name, the administrator's email address and password, a
 - PostgreSQL comes from PostgreSQL's own repository, in its newest version (Ubuntu's own is 18).
   Dumps from an older PostgreSQL, such as a 22.04 server's 19, load into it.
 - The script compares itself with HestiaCP's current release and stops when they differ. It is
-  1.10.10 on both sides today; after a new HestiaCP release, this fork's copy needs that release
+  1.10.11 on both sides today; after a new HestiaCP release, this fork's copy needs that release
   first.
 - Ubuntu's WSL image has an empty `admin` group, and the installer then refuses the user name
   `admin`: `groupdel admin` first, or pick another name.
@@ -55,11 +54,11 @@ Then add one of the server's mail domains in the panel (*Mail › Add Mail Domai
 ### 2. The kit
 
 MailCraft, the mail proxy, shared mailboxes and folders, the contact list, the security dashboard
-and the rest, from [bobcom2/hestia-mailcraft `main-26.04`](https://github.com/bobcom2/hestia-mailcraft/tree/main-26.04)
+and the rest, from [bobcom2/hestia-mailcraft `main`](https://github.com/bobcom2/hestia-mailcraft/tree/main)
 (its README has the options):
 
 ```
-git clone --branch main-26.04 https://github.com/bobcom2/hestia-mailcraft
+git clone https://github.com/bobcom2/hestia-mailcraft
 cd hestia-mailcraft
 ./install.sh --check            # says whether the server can take it; changes nothing
 ./install.sh example.com        # example.com: the mail domain added in step 1
@@ -70,11 +69,10 @@ Then, in the HestiaCP panel: *Mail › edit a mail domain › Webmail Client ›
 ### 3. This fork's own HestiaCP changes
 
 This fork also changes some of HestiaCP's own commands and pages beyond the kit. They come with
-the kit's updates, from this branch. On Ubuntu 26.04 those updates take only a branch with 26.04
-in its name, so that an update can't put the 22.04 kit back. Set their source once:
+the kit's updates, from this branch. Set their source once:
 
 ```
-v-change-sys-patches kit-source bobcom2/hestiacp mailcraft-sharing-26.04 install/common/jmap-proxy
+v-change-sys-patches kit-source bobcom2/hestiacp mailcraft-sharing install/common/jmap-proxy
 ```
 
 Then, in the security dashboard: *Patches*, and install the newest commit. From then on the
@@ -137,7 +135,7 @@ Project infrastructure is partly provided by [infrahost](https://infrahost.ch/en
 
 ## Installing Hestia Control Panel
 
-> **On this fork:** to install this fork, follow [Installing this fork on Ubuntu 26.04](#installing-this-fork-on-ubuntu-2604)
+> **On this fork:** to install this fork, follow [Installing this fork](#installing-this-fork)
 > at the top instead. The steps below install the official HestiaCP.
 
 - **NOTE:** You must install Hestia Control Panel on top of a fresh operating system installation to ensure proper functionality.
@@ -198,7 +196,7 @@ apt-get upgrade
 ## Issues & Support Requests
 
 > **On this fork:** please don't report problems with what this fork adds (MailCraft, mailbox and folder
-> sharing, the contact list, web apps, and the other changes on the branches `mailcraft-sharing` and `mailcraft-sharing-26.04`) to the
+> sharing, the contact list, web apps, and the other changes on the branch `mailcraft-sharing`) to the
 > HestiaCP project, its forum or its issue tracker: they aren't theirs and they can't fix them. Report a
 > problem there only if it also happens on an official HestiaCP release.
 

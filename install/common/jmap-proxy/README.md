@@ -9,10 +9,9 @@ This fork of HestiaCP 1.10.10 adds two things to the mail side of the panel:
   mail account pages and usable from MailCraft.
 
 It was built and tested on one server (Ubuntu 22.04, HestiaCP 1.10.10, Dovecot 2.3, Exim 4.95, nginx
-in front of Apache). This branch, `mailcraft-sharing-26.04`, is the Ubuntu 26.04 version (Dovecot 2.4,
-Exim 4.99, Python 3.14, PHP 8.5; see *Ubuntu 26.04* below), not yet tried on a real 26.04 server.
-The files here are the pieces, as they run on a server; the installer is
-[bobcom2/hestia-mailcraft `main-26.04`](https://github.com/bobcom2/hestia-mailcraft/tree/main-26.04).
+in front of Apache), and runs on Ubuntu 26.04 too (Dovecot 2.4, Exim 4.99, Python 3.14, PHP 8.5; see
+*Ubuntu 26.04* below). The files here are the pieces, as they run on a server; the installer is
+[bobcom2/hestia-mailcraft `main`](https://github.com/bobcom2/hestia-mailcraft/tree/main).
 Treat a second server as a test.
 
 ## What is in the panel
@@ -406,16 +405,14 @@ Limits: a dump is as good as the moment it was made, and a restore test opens th
 not start the services from them. Rebuilding a whole server from this backup is a job by hand,
 with the inventory lists as the guide.
 
-## Ubuntu 26.04 (branch mailcraft-sharing-26.04)
+## Ubuntu 26.04
 
-This branch makes the kit run on Ubuntu 26.04 as well as on 22.04. Not yet tried on a real 26.04
-server: the first test is a rehearsal install.
-
-The 26.04 kit keeps to branches of its own in the three forks: here `mailcraft-sharing-26.04`,
-bobcom2/hestia-mailcraft `main-26.04` (the installer; `hcp-update-installer.yml` copies this
-branch there, never to `main`), bobcom2/mailcraft `hestia-26.04`. On Ubuntu 26.04 the kit's
-updates take only a branch with 26.04 in its name:
-`v-change-sys-patches kit-source bobcom2/hestiacp mailcraft-sharing-26.04 install/common/jmap-proxy`.
+The kit runs on Ubuntu 26.04 as well as on 22.04, from the same branches: here `mailcraft-sharing`,
+bobcom2/hestia-mailcraft `main` (the installer; `hcp-update-installer.yml` copies the kit there),
+bobcom2/mailcraft `hestia`. What differs is found on the server, as below. Until 18 December 2026
+26.04 had branches of its own (`mailcraft-sharing-26.04`, `main-26.04`, `hestia-26.04`); they were
+merged in, and a server still set to one of them is told to change its source:
+`v-change-sys-patches kit-source bobcom2/hestiacp mailcraft-sharing install/common/jmap-proxy`.
 
 - **Dovecot 2.4** wants its settings in new words. `hestia-mail-shares/dovecot-2.4/` holds the
   shared mailboxes (ACL plugin, `shared/` namespace, the list of shares) and the JMAP proxy's
