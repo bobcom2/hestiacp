@@ -981,8 +981,12 @@ set_mail_domain_conf_permissions() {
 		# The webmail configuration (*.conf*) is read by the web server only.
 		# Older versions gave custom files (*.conf_*) to the mail user on a
 		# rebuild, writable by group mail.
-		find . -maxdepth 1 -type f -name '*.conf*' \( "${owners[@]}" \) \
+		find . -maxdepth 1 -type f -name '*.conf*' ! -name smtp_relay.conf \( "${owners[@]}" \) \
 			-exec chown -h root {} + -exec chmod go-w {} +
+		# The SMTP relay password is read by exim alone, which sends without
+		# group mail, so it stays exim's and is closed to everyone else
+		find . -maxdepth 1 -type f -name smtp_relay.conf \( "${owners[@]}" \) \
+			-exec chown -h "$mail_user:mail" {} + -exec chmod 600 {} +
 		if [ "$IMAP_SYSTEM" = 'dovecot' ] && [ -f ./passwd ] && [ ! -L ./passwd ]; then
 			chown -h dovecot:mail ./passwd
 		fi
