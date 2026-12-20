@@ -82,7 +82,7 @@ software="acl apache2 apache2.2-common apache2-suexec-custom apache2-utils appar
   idn2 imagemagick ipset jq libapache2-mod-fcgid libapache2-mod-php$fpm_v libapache2-mod-rpaf libonig5 libzip4 lsb-release
   lsof mariadb-client mariadb-common mariadb-server mc mysql-client mysql-common mysql-server nginx nodejs openssh-server
   php$fpm_v php$fpm_v-apcu php$fpm_v-bz2 php$fpm_v-cgi php$fpm_v-cli php$fpm_v-common php$fpm_v-curl php$fpm_v-gd
-  php$fpm_v-imagick php$fpm_v-imap php$fpm_v-intl php$fpm_v-ldap php$fpm_v-mbstring php$fpm_v-mysql
+  php$fpm_v-imagick php$fpm_v-imap php$fpm_v-intl php$fpm_v-ldap php$fpm_v-mbstring php$fpm_v-mysql php$fpm_v-redis php$fpm_v-gmp
   php$fpm_v-pgsql php$fpm_v-pspell php$fpm_v-readline php$fpm_v-xml php$fpm_v-yaml php$fpm_v-zip postgresql postgresql-contrib
   proftpd-core proftpd-mod-crypto quota rrdtool rsyslog rsync util-linux spamassassin
   sysstat unzip vim-common vsftpd whois zip zstd bubblewrap restic"
@@ -1052,7 +1052,7 @@ if [ "$phpfpm" = 'yes' ]; then
          php$fpm_v-curl php$fpm_v-fpm php$fpm_v-gd php$fpm_v-intl
          php$fpm_v-mysql php$fpm_v-soap php$fpm_v-xml php$fpm_v-yaml php$fpm_v-zip
          php$fpm_v-mbstring php$fpm_v-bz2 php$fpm_v-pspell
-         php$fpm_v-imagick"
+         php$fpm_v-imagick php$fpm_v-redis php$fpm_v-gmp"
 	software="$software $fpm"
 fi
 

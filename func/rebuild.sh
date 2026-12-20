@@ -936,7 +936,8 @@ rebuild_pgsql_database() {
 		exit "$E_CONNECT"
 	fi
 
-	query="CREATE ROLE $DBUSER"
+	# LOGIN: a role made by CREATE ROLE alone cannot sign in
+	query="CREATE ROLE $DBUSER WITH LOGIN"
 	psql -h $HOST -U $USER -p $PORT -c "$query" > /dev/null 2>&1
 
 	query="UPDATE pg_authid SET rolpassword='$MD5' WHERE rolname='$DBUSER'"
@@ -987,10 +988,16 @@ import_pgsql_database() {
 
 	# psql returns 0 on SQL errors. ON_ERROR_STOP can't be used, as our dumps start
 	# with DROP statements (pg_dump -c) that always fail on a new database.
-	LC_ALL=C psql -X -v VERBOSITY=verbose -v ECHO=errors \
-		-h "$HOST" -U "$USER" -p "$PORT" "$DB" < "$1" 2>&1 > /dev/null | check_pgsql_import_errors
+	# The dumps carry no owners (pg_dump -O), so what they make belongs to whoever runs them:
+	# run them as the database's own user, or the site could not use its own tables.
+	local as_owner=""
+	if [ -n "$DBUSER" ]; then
+		as_owner="SET ROLE \"$DBUSER\";"
+	fi
+	{ echo "$as_owner"; cat "$1"; } | LC_ALL=C psql -X -v VERBOSITY=verbose -v ECHO=errors \
+		-h "$HOST" -U "$USER" -p "$PORT" "$DB" 2>&1 > /dev/null | check_pgsql_import_errors
 	local status=("${PIPESTATUS[@]}")
-	[ "${status[0]}" -eq 0 ] && [ "${status[1]}" -eq 0 ]
+	[ "${status[1]}" -eq 0 ] && [ "${status[2]}" -eq 0 ]
 }
 
 # Read the errors of psql (VERBOSITY=verbose, ECHO=errors) from stdin and fail on

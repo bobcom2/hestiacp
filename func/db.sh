@@ -491,7 +491,8 @@ add_pgsql_database() {
 	psql_query "$query" > /dev/null
 
 	query="SELECT rolpassword FROM pg_authid WHERE rolname='$dbuser'"
-	md5=$(psql_query "$query" | grep md5 | cut -f 2 -d \ )
+	# md5 or SCRAM-SHA-256 (PostgreSQL 14 and later): either is saved, so backups carry it
+	md5=$(psql_query "$query" | grep -E '^ ?(md5|SCRAM-SHA-256\$)' | head -n1 | cut -f 2 -d \ )
 }
 
 add_mysql_database_temp_user() {
@@ -630,7 +631,8 @@ change_pgsql_password() {
 	psql_query "$query" > /dev/null
 
 	query="SELECT rolpassword FROM pg_authid WHERE rolname='$DBUSER'"
-	md5=$(psql_query "$query" | grep md5 | cut -f 2 -d \ )
+	# md5 or SCRAM-SHA-256 (PostgreSQL 14 and later): either is saved, so backups carry it
+	md5=$(psql_query "$query" | grep -E '^ ?(md5|SCRAM-SHA-256\$)' | head -n1 | cut -f 2 -d \ )
 }
 
 # Delete MySQL database
