@@ -2119,6 +2119,8 @@ s#  quota_directory = "${extract{5}{:}{${lookup{$local_part}lsearch{/etc/exim4/d
 		system_mail_domain="${servername#*.}"
 	fi
 	write_config_value "MAIL_ROLE_ACCOUNTS" "yes"
+	# Mail apps set themselves up (v-manage-mail-setup): on from the start on a new server
+	write_config_value "MAIL_SETUP_NAMES" "yes"
 	write_config_value "SYSTEM_MAIL_DOMAIN" "$system_mail_domain"
 
 	rm -rf /etc/exim4/domains

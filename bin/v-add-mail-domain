@@ -253,4 +253,10 @@ check_result $? "Proxy restart failed" > /dev/null
 $BIN/v-log-action "$user" "Info" "Mail" "Added new mail domain ($domain)."
 log_event "$OK" "$ARGUMENTS"
 
+# Mail apps set themselves up (v-manage-mail-setup): the names and SRV records the apps ask for
+# are added now, not at the next hourly run. In the background: it looks names up in public DNS.
+if [ "$MAIL_SETUP_NAMES" = 'yes' ] && [ -x "$BIN/v-manage-mail-setup" ]; then
+	(nohup "$BIN/v-manage-mail-setup" apply "$domain" > /dev/null 2>&1 &)
+fi
+
 exit
