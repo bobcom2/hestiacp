@@ -575,6 +575,13 @@ HestiaCP has it and the log (`/var/log/hestia-mail-shares.log`) says so.
 from its own domain (`X-Hestia-Internal`) and remove that mark from all other mail; MailCraft's
 Internal tag relies on it.
 
+`hestia-mail-shares/exim-spam-rules.py` leaves an address listed by SpamCop to the spam score: such a
+message is rejected only when it also scores as spam (Spamhaus still rejects by itself). It adds
+SpamAssassin rules for who a message says it is from and for canned scam text, and, where Spamhaus
+refuses the server's lookups (a shared resolver), sends the blocklists' names to the server's own
+BIND (systemd 258 or later). `--remove` undoes it, but while the kit is installed the update
+repair puts it back.
+
 ## Limits to know
 
 - When incremental (restic) backups are set up (`v-add-backup-host-restic`), the update repair also
