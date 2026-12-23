@@ -38,14 +38,14 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: mailcraft-sharing
           path: source
           fetch-depth: 0
 
       - name: Checkout the installer
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: bobcom2/hestia-mailcraft
           ref: main
