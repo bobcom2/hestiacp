@@ -1,7 +1,8 @@
 # Copies the kit (install/common/jmap-proxy on mailcraft-sharing) into the installer repository
 # bobcom2/hestia-mailcraft, each piece where the installer keeps it (.github/scripts/
-# hcp-installer-sync.py has the map). Runs on every push to mailcraft-sharing that changes the
-# kit, and by hand. What the installer has as a built or patched result (MailCraft, the JMAP
+# hcp-installer-sync.py has the map), and the HestiaCP files this fork changed (bin, func, web),
+# for the panel's update manager. Runs on every push to mailcraft-sharing that changes either, and
+# by hand. What the installer has as a built or patched result (MailCraft, the JMAP
 # proxy) is only reported, as a warning, for a person to bring over.
 #
 # Needs the SYNC_TOKEN secret, with bobcom2/hestia-mailcraft among its repositories (Contents:
@@ -13,6 +14,9 @@ on:
     branches: [mailcraft-sharing]
     paths:
       - "install/common/jmap-proxy/**"
+      - "bin/**"
+      - "func/**"
+      - "web/**"
       - ".github/scripts/hcp-installer-sync.py"
   workflow_dispatch:
 
@@ -52,10 +56,15 @@ jobs:
           path: installer
           token: ${{ secrets.SYNC_TOKEN }}
 
+      - name: HestiaCP's own source at the fork's version
+        run: |
+          version=$(sed -n 's/^Version: *//p' source/src/deb/hestia/control)
+          git clone -q --depth 1 --branch "$version" https://github.com/hestiacp/hestiacp.git official || true
+
       - name: Copy
         run: |
           python3 source/.github/scripts/hcp-installer-sync.py source/install/common/jmap-proxy installer \
-            --report "$RUNNER_TEMP/report.md"
+            --official official --report "$RUNNER_TEMP/report.md"
           cat "$RUNNER_TEMP/report.md" >> "$GITHUB_STEP_SUMMARY"
           grep '^- .*: ' "$RUNNER_TEMP/report.md" | sed 's/^- /::warning::/' || true
 
