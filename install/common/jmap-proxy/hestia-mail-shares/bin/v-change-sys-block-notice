@@ -26,7 +26,7 @@ try:
         raise bn.Fail(1, 'usage: v-change-sys-block-notice on|off [CONTACT]')
     n = bn.change(a[0], a[1] if len(a) > 1 else None)
     c = bn.conf()
-    print('block notice: %s%s' % (a[0], (', %d kinds of block answered, contact: %s' % (n // 2, c.get('CONTACT') or 'the administrator of this website'))
+    print('block notice: %s%s' % (a[0], (', %d firewall blocks answered on ports 80 and 443, contact: %s' % (n // 2, c.get('CONTACT') or 'the administrator of this website'))
                                   if a[0] == 'on' else ''))
 except bn.Fail as e:
     print('Error: %s' % e)
