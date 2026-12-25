@@ -524,6 +524,7 @@ NGX_REFUSED = '/run/hestia-block-notice.nginx-refused'
 # into a binary file once and reads in a moment from then on.
 NGX_LISTS = '/etc/nginx/conf.d/hestia-block-lists.conf'
 NGX_BIG = '/etc/nginx/hestia-lists'
+NGX_KNOWN = '/etc/nginx/conf.d/hestia-known-browsers.conf'      # hcp_known
 # The panel's own web server (port 2083), which knows neither the bans nor the lists for visitors
 # through Cloudflare. Its nginx.conf gets two includes that may match nothing.
 PANEL_DIR = os.path.join(HESTIA, 'nginx', 'conf')
@@ -555,7 +556,8 @@ location @hcp_notice_plain { return 403; }
 # blocklist is let in until it asks for something nobody but an attacker wants. That request is
 # turned away and the address banned for good (hcp_security.chance_run). Everywhere else (webmail,
 # the administrator's own websites, the panel, SSH, mail) a listed address stays blocked, and one
-# this server banned itself has no chance. Whatever this rests on missing, it is blocked as before.
+# this server banned itself has no chance. The panel and webmail do open from a listed address to a
+# browser that signed in there before (hcp_known). Whatever this rests on missing, it is blocked as before.
 CHANCE_MARK = '# one chance: on'
 CHANCE_OWN = 'hcp-notice-own'                 # + 4 or 6: whom this server banned itself
 CHANCE_COMMENT = 'hestia one chance'
@@ -839,10 +841,12 @@ def chance_change(state):
             chance_change('off')
             raise Fail(4, 'CrowdSec\'s own bans could not be read: listed addresses are blocked, as before')
         rules()
+        panel_sync(True)
         return
     chance_rules()
     rules()
     nginx_sync(True)
+    panel_sync(True)
     _deny_file(back=True)
     _run(['systemctl', 'disable', '--now', 'hestia-block-notice-chance.path'])
     for name in CHANCE_UNITS:
@@ -969,6 +973,22 @@ def _lists_text():
     return '\n'.join(out) + '\n'
 
 
+def _known_text(panel=False):
+    """nginx's part for the browsers that signed in before: they pass the blocklists at webmail
+    ($hcp_mail_listed) or, for the PANEL's own web server, at the panel ($hcp_panel_listed).
+    Someone who signed in to the panel is known at webmail too, where the cookie gets there."""
+    import hcp_known
+    signed, mail = hcp_known.lists()
+    out = ['# HestiaCP kit (v-change-sys-blocklist-chance): browsers that signed in before',
+           'map $cookie_hcp_fp $hcp_known_sig {', '\tdefault "";', '\t"~^[0-9a-f]{32}\\.(?<hcp_sig>[0-9a-f]{24})$" $hcp_sig;', '}',
+           'map $hcp_known_sig $hcp_known_panel {', '\tdefault "";'] + ['\t%s 1;' % m for m in signed] + ['}']
+    if not panel:
+        out += ['map $cookie_hcp_kb $hcp_known_mail {', '\tdefault "";'] + ['\t%s 1;' % t for t in mail] + ['}']
+    out += ['map "$hcp_known_panel%s:$hcp_listed" $%s {' % (('', 'hcp_panel_listed') if panel else ('$hcp_known_mail', 'hcp_mail_listed')),
+            '\tdefault $hcp_listed;', '\t"~^1+:(lists|community)$" "";', '}']
+    return '\n'.join(out) + '\n'
+
+
 def _panel_text(lists, bans):
     """The same for the panel's web server, from nginx's two files (LISTS, BANS): the address is
     taken from Cloudflare's header when the connection is from Cloudflare, and only then."""
@@ -1000,6 +1020,10 @@ def panel_sync(on=True):
         if on and lists and bans:
             want = {os.path.join(PANEL_DIR, 'hcp-lists.conf'): _panel_text(lists, bans),
                     os.path.join(PANEL_DIR, 'hcp-lists-server.conf'): PANEL_SERVER % {'burst': PER_MINUTE, 'port': PROXY_PORT}}
+            if chance_on():
+                want[os.path.join(PANEL_DIR, 'hcp-lists.conf')] += _known_text(panel=True)
+                want[os.path.join(PANEL_DIR, 'hcp-lists-server.conf')] = \
+                    want[os.path.join(PANEL_DIR, 'hcp-lists-server.conf')].replace('$hcp_listed', '$hcp_panel_listed')
             if 'hcp-lists[.]conf' not in text:
                 new, n = re.subn(r'^(\t# Vhost\n)?(\tserver \{\n(?:.*\n)*?\t\tserver_name .*\n)',
                                  lambda m: '\tinclude %s/hcp-lists[.]conf; # hestia kit: blocklists\n\n%s%s\t\tinclude %s/hcp-lists-server[.]conf; # hestia kit: blocklists\n'
@@ -1090,7 +1114,8 @@ def _site_files():
     for main in sorted(glob.glob('/home/*/conf/mail/*/nginx.conf') + glob.glob('/home/*/conf/mail/*/nginx.ssl.conf')):
         folder, name = os.path.split(main)
         if folder.split('/')[2] in users and re.search(r'^\s*include\s+\S*/%s_\*;' % re.escape(name), _read(main) or '', re.M):
-            out[os.path.join(folder, name + '_' + NGX_NAME)] = SITE_TEXT % {'own': '', 'burst': PER_MINUTE, 'port': PROXY_PORT}
+            text = SITE_TEXT % {'own': '', 'burst': PER_MINUTE, 'port': PROXY_PORT}
+            out[os.path.join(folder, name + '_' + NGX_NAME)] = text.replace('$hcp_listed', '$hcp_mail_listed') if chance else text
     return out
 
 
@@ -1103,7 +1128,9 @@ def nginx_sync(on=True, kinds=None):
     on = on and os.path.isdir('/etc/nginx/conf.d')
     with _Lock():
         want = dict(_site_files(), **{NGX_MAP: _map_text(kinds), NGX_LISTS: _lists_text()}) if on else {}
-        have = set(glob.glob('/home/*/conf/web/*/nginx*.conf_' + NGX_NAME) + glob.glob('/home/*/conf/mail/*/nginx*.conf_' + NGX_NAME)) | {NGX_MAP, NGX_LISTS}
+        if want and chance_on():
+            want[NGX_KNOWN] = _known_text()
+        have = set(glob.glob('/home/*/conf/web/*/nginx*.conf_' + NGX_NAME) + glob.glob('/home/*/conf/mail/*/nginx*.conf_' + NGX_NAME)) | {NGX_MAP, NGX_LISTS, NGX_KNOWN}
         before = {p: _read(p) for p in have | set(want)}
         before = {p: t for p, t in before.items() if t != want.get(p)}
         if not before:
@@ -1112,7 +1139,7 @@ def nginx_sync(on=True, kinds=None):
         mark = hashlib.sha256(json.dumps(want, sort_keys=True).encode()).hexdigest()
         if on and _read(NGX_REFUSED) == mark:
             return -1                         # the same as nginx refused a minute ago
-        mode = lambda p: 0o600 if p == NGX_LISTS else 0o644      # (it names our own addresses)
+        mode = lambda p: 0o600 if p in (NGX_LISTS, NGX_KNOWN) else 0o644      # (our own addresses; cookies)
         for p in before:
             _put(p, want.get(p), mode(p))
         code, out, err = _run(['nginx', '-t'], 120)
