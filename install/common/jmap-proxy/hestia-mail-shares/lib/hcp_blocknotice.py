@@ -38,6 +38,7 @@ CHAIN = 'HCP_NOTICE'
 BAN_SET = 'hcp-notice-ban'           # + 4 or 6: the addresses fail2ban blocks from the web
 COMMENT = 'hestia block notice'
 BASE_PORT = 8910                     # 12 ports: for each kind, plain and TLS
+CONTACT_NAMES = ('sentinel', 'abuse', 'postmaster')     # looked for on the main domain when no contact is set
 PER_MINUTE = 12                      # answers an address gets a minute; past that it is dropped
 SERVICE = 'hestia-block-notice.service'
 TIMER = 'hestia-block-notice-rules.timer'
@@ -142,6 +143,45 @@ def conf():
     except OSError:
         pass
     return out
+
+
+def main_domain():
+    """The server's main mail domain: SYSTEM_MAIL_DOMAIN, or its host name without the first label."""
+    import socket
+    try:
+        with open(os.path.join(HESTIA, 'conf', 'hestia.conf'), encoding='utf-8') as f:
+            m = re.search(r"^SYSTEM_MAIL_DOMAIN='([a-z0-9.-]+)'", f.read(), re.M)
+        if m:
+            return m.group(1)
+    except OSError:
+        pass
+    name = socket.gethostname().lower()
+    name = name if '.' in name else socket.getfqdn().lower()
+    return name.partition('.')[2] if name.count('.') >= 2 else name
+
+
+def contact():
+    """Whom the notice says to contact: what was set, or else the first of sentinel@, abuse@ and
+    postmaster@ that is a mailbox on the server's main domain. '' (the page then says "the
+    administrator of this website") when there is none, or when it was set to none. Read as root."""
+    import glob
+    c = conf().get('CONTACT', '')
+    if c:
+        return '' if c == 'none' else c
+    domain = main_domain()
+    if not re.fullmatch(r'[a-z0-9.-]{1,253}', domain):
+        return ''
+    have = set()
+    for path in glob.glob(os.path.join(HESTIA, 'data', 'users', '*', 'mail', domain + '.conf')):
+        try:
+            with open(path, encoding='utf-8') as f:
+                for line in f:
+                    v = dict(re.findall(r"(\w+)='([^']*)'", line))
+                    if v.get('SUSPENDED') != 'yes':
+                        have.add(v.get('ACCOUNT'))
+        except OSError:
+            continue
+    return next(('%s@%s' % (n, domain) for n in CONTACT_NAMES if n in have), '')
 
 
 def write_conf(c):
@@ -505,12 +545,12 @@ def serve():
                     print('not listening on %s port %d: %s' % (host, port_of(kind, tls), e), flush=True)
     if not listeners:
         raise SystemExit('no port to listen on')
+    who_to_ask = contact()                    # (the settings are closed to "nobody")
     if os.geteuid() == 0:                     # the certificates are read: root is not needed again
         who = pwd.getpwnam('nobody')
         os.setgroups([])
         os.setgid(who.pw_gid)
         os.setuid(who.pw_uid)
-    contact = conf().get('CONTACT', '')
     room = threading.BoundedSemaphore(96)     # connections answered at once; more are closed unanswered
     told, lock = {}, threading.Lock()
 
@@ -526,7 +566,7 @@ def serve():
                     break
                 head += part
             ip = addr[0]
-            conn.sendall(answer(kind, ip, head, contact))
+            conn.sendall(answer(kind, ip, head, who_to_ask))
             hour = int(time.time() // 3600)
             with lock:                        # the journal says once an hour who was told what
                 if told.get(ip) != hour:
@@ -556,7 +596,7 @@ def serve():
                 continue
             threading.Thread(target=one, args=(conn, addr, kind, tls), daemon=True).start()
 
-    print('block notice: %d ports, %d certificates, contact %s' % (len(listeners), len(contexts), contact or '(none)'), flush=True)
+    print('block notice: %d ports, %d certificates, contact %s' % (len(listeners), len(contexts), who_to_ask or '(none)'), flush=True)
     for s, kind, tls in listeners[1:]:
         threading.Thread(target=listen, args=(s, kind, tls), daemon=True).start()
     listen(*listeners[0])

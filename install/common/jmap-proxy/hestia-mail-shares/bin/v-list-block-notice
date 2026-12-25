@@ -23,7 +23,7 @@ try:
     a = a[:-1] if as_json else a
     if not a:
         c = bn.conf()
-        out = {'ON': c.get('ON', 'no'), 'CONTACT': c.get('CONTACT', '')}
+        out = {'ON': c.get('ON', 'no'), 'CONTACT': bn.contact(), 'SET': c.get('CONTACT') or 'auto'}
         print(json.dumps(out, indent=4) if as_json else 'block notice: %s, contact: %s' % (
             'on' if out['ON'] == 'yes' else 'off', out['CONTACT'] or 'the administrator of this website'))
         sys.exit(0)

@@ -11,8 +11,9 @@
 # the address is blocked, the kind of reason in plain words, and a reference code to give when
 # asking for it to be unblocked (v-list-block-notice CODE tells whose it is). Mail, SSH and
 # every other port stay silent. CONTACT is whom the page says to contact: an email address, an
-# https:// address or a few words; without it the page says "the administrator of this
-# website". An address gets 12 answers a minute; past that it is dropped as before.
+# https:// address or a few words; it is kept when it is left out later. auto (how it starts):
+# sentinel@ the server's main mail domain, or abuse@ or postmaster@ there, whichever is a
+# mailbox. none, or no such mailbox: the page says "the administrator of this website". An address gets 12 answers a minute; past that it is dropped as before.
 import os
 import sys
 sys.path.insert(0, '/opt/hestia-mail-shares/lib')
@@ -24,9 +25,8 @@ try:
     a = sys.argv[1:]
     if not a or a[0] not in ('on', 'off') or len(a) > 2:
         raise bn.Fail(1, 'usage: v-change-sys-block-notice on|off [CONTACT]')
-    n = bn.change(a[0], a[1] if len(a) > 1 else None)
-    c = bn.conf()
-    print('block notice: %s%s' % (a[0], (', %d firewall blocks answered on ports 80 and 443, contact: %s' % (n // 2, c.get('CONTACT') or 'the administrator of this website'))
+    n = bn.change(a[0], ('' if a[1] == 'auto' else a[1]) if len(a) > 1 else None)
+    print('block notice: %s%s' % (a[0], (', %d firewall blocks answered on ports 80 and 443, contact: %s' % (n // 2, bn.contact() or 'the administrator of this website'))
                                   if a[0] == 'on' else ''))
 except bn.Fail as e:
     print('Error: %s' % e)
