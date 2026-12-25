@@ -2347,6 +2347,34 @@ fi
 # Min requirements Dovecot + PHP-FPM (Tachyon runs in the www pool, PHP 8.2+)
 if [ "$tachyon" = 'yes' ]; then
 	echo "[ * ] Installing Tachyon webmail..."
+	# HestiaCP's own package doesn't have Tachyon's files: they come from the fork, all or none
+	if [ ! -x "$HESTIA/bin/v-add-sys-tachyon" ]; then
+		tc_url='https://raw.githubusercontent.com/bobcom2/hestiacp/mailcraft-sharing'
+		tc_tmp=$(mktemp -d)
+		tc_got='yes'
+		for tc_file in bin/v-add-sys-tachyon bin/v-delete-sys-tachyon \
+			install/common/tachyon/{99hestia-tachyon,hestia-tachyon-guard,hestia-tachyon.cron,install.php,tachyon-autoupdate} \
+			install/deb/templates/mail/{apache2/tachyon,nginx/tachyon,nginx/default_tachyon}.{tpl,stpl}; do
+			mkdir -p "$tc_tmp/$(dirname "$tc_file")"
+			if ! curl -fsSL --retry 3 --max-time 60 -o "$tc_tmp/$tc_file" "$tc_url/$tc_file"; then
+				tc_got='no'
+				break
+			fi
+		done
+		if [ "$tc_got" = 'yes' ]; then
+			chmod 755 "$tc_tmp"/bin/*
+			chmod 644 "$tc_tmp"/install/deb/templates/mail/*/*
+			mkdir -p "$HESTIA_COMMON_DIR/tachyon"
+			cp -f "$tc_tmp"/install/common/tachyon/* "$HESTIA_COMMON_DIR/tachyon/"
+			for tc_web in nginx apache2; do
+				for tc_dir in "$HESTIA_INSTALL_DIR/templates/mail" "$HESTIA/data/templates/mail"; do
+					[ -d "$tc_dir/$tc_web" ] && cp -f "$tc_tmp/install/deb/templates/mail/$tc_web/"* "$tc_dir/$tc_web/"
+				done
+			done
+			cp -f "$tc_tmp"/bin/* "$HESTIA/bin/"
+		fi
+		rm -rf "$tc_tmp"
+	fi
 	if [ -x "$HESTIA/bin/v-add-sys-tachyon" ] && $HESTIA/bin/v-add-sys-tachyon; then
 		# Keep the integration in place after Hestia updates (guard), and install new
 		# Tachyon releases with backup and rollback (autoupdate)
@@ -2369,7 +2397,9 @@ if [ "$tachyon" = 'yes' ]; then
 		fi
 	else
 		echo "[ ! ] Tachyon could not be installed (no internet access to GitHub?)."
-		echo "      Install it later with: $HESTIA/bin/v-add-sys-tachyon"
+		if [ -x "$HESTIA/bin/v-add-sys-tachyon" ]; then
+			echo "      Install it later with: $HESTIA/bin/v-add-sys-tachyon"
+		fi
 	fi
 fi
 
