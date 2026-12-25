@@ -11,7 +11,8 @@
 # This script re-applies them in place (so upstream fixes to those scripts are
 # kept), restores any missing Tachyon files from /usr/local/share/hestia-tachyon,
 # makes sure WEBMAIL_SYSTEM lists tachyon, and repairs any Tachyon domain whose
-# webmail config was switched away. It is idempotent and safe to run any time.
+# webmail config was switched away or still passes PHP to Apache (off since Hestia
+# 1.10.11: nginx serves webmail through the www pool). It is idempotent and safe to run any time.
 #
 # Run by: /etc/apt/apt.conf.d/99hestia-tachyon (after every dpkg run) and
 #         /etc/cron.d/hestia-tachyon (daily, before the Let's Encrypt job).
@@ -127,6 +128,16 @@ restore() {
 restore "$SHARE/bin/v-add-sys-tachyon" "$BIN/v-add-sys-tachyon" 755
 restore "$SHARE/bin/v-delete-sys-tachyon" "$BIN/v-delete-sys-tachyon" 755
 restore "$SHARE/install.php" "$HESTIA/install/common/tachyon/install.php" 644
+# A safe copy from before nginx served PHP itself must not come back over the newer template
+for t in default_tachyon.tpl default_tachyon.stpl; do
+	new=$HESTIA/install/deb/templates/mail/nginx/$t
+	old=$SHARE/templates/nginx/$t
+	if [ -f "$old" ] && ! grep -q 'www.sock' "$old" && grep -qs 'www.sock' "$new"; then
+		cat "$new" > "$old"
+		log "refreshed the safe copy of $t"
+		changed=1
+	fi
+done
 for web in nginx apache2; do
 	for t in "$SHARE"/templates/$web/*; do
 		[ -f "$t" ] || continue
@@ -148,10 +159,40 @@ if ! echo ",$webmail_system," | grep -q ',tachyon,'; then
 fi
 
 #----------------------------------------------------------#
-# 4. Repair Tachyon domains whose vhost lost Tachyon       #
+# 4. The www PHP-FPM pool must be let into Tachyon's files #
+#----------------------------------------------------------#
+
+for f in "$HESTIA/install/deb/php-fpm/www.conf" ${GUARD_ROOT:+/dev/null} /etc/php/*/fpm/pool.d/www.conf; do
+	[ "$f" = /dev/null ] && break # a copy is being tested: the server's own pools are left alone
+	[ -f "$f" ] && grep -q '^php_admin_value\[open_basedir\]' "$f" || continue
+	grep -q '^php_admin_value\[open_basedir\].*/var/lib/tachyon/' "$f" && continue
+	before=$(mktemp)
+	cat "$f" > "$before"
+	sed -i 's|^\(php_admin_value\[open_basedir\] = \)|\1/var/lib/tachyon/:|' "$f"
+	version=$(echo "$f" | sed -n 's|^/etc/php/\([0-9.]*\)/.*|\1|p')
+	if [ -n "$version" ]; then
+		if "php-fpm$version" -t > /dev/null 2>&1; then
+			systemctl reload "php$version-fpm" > /dev/null 2>&1
+		else
+			cat "$before" > "$f"
+			rm -f "$before"
+			log "ERROR: PHP $version did not take Tachyon's folder in the www pool; left unchanged"
+			failed=1
+			continue
+		fi
+	fi
+	rm -f "$before"
+	log "let the www pool into $TC_DIR in $f"
+	changed=1
+done
+
+#----------------------------------------------------------#
+# 5. Repair Tachyon domains whose vhost lost Tachyon       #
 #----------------------------------------------------------#
 
 restart=0
+nginx_php=0
+grep -q 'www.sock' "$HESTIA/data/templates/mail/nginx/default_tachyon.stpl" 2> /dev/null && nginx_php=1
 for conf in "$HESTIA"/data/users/*/mail.conf; do
 	[ -f "$conf" ] || continue
 	user=$(basename "$(dirname "$conf")")
@@ -162,6 +203,9 @@ for conf in "$HESTIA"/data/users/*/mail.conf; do
 		for c in "$dir"/{apache2,nginx}.conf "$dir"/{apache2,nginx}.ssl.conf; do
 			[ -f "$c" ] || continue
 			grep -q '/var/lib/tachyon' "$c" || broken=1
+		done
+		for c in "$dir"/nginx.conf "$dir"/nginx.ssl.conf; do
+			[ "$nginx_php" = 1 ] && [ -f "$c" ] && ! grep -q 'www.sock' "$c" && broken=1
 		done
 		if [ "$broken" = 1 ]; then
 			"$BIN/v-add-mail-domain-webmail" "$user" "$domain" tachyon no yes \
