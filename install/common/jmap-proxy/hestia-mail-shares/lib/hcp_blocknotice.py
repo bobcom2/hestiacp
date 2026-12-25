@@ -946,6 +946,12 @@ def _lists_text():
             continue                          # $hcp_notice has it: nginx isn't reloaded twice for a ban
         if n.prefixlen and (n not in held or kind in ('detected', 'security')):
             held[n] = kind
+    # an address on a list, inside a network this server banned itself: the ban counts
+    wide = [n for n, k in held.items() if k not in ('lists', 'community') and n.num_addresses > 1]
+    for n in [n for n, k in held.items() if wide and k in ('lists', 'community')]:
+        for w in wide:
+            if n.version == w.version and n.subnet_of(w):
+                held[n] = held[w]
     ours = {ipaddress.ip_network(n) for n in ('127.0.0.0/8', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '::1/128', 'fc00::/7', 'fe80::/10')}
     for v in _ours():
         try:
@@ -973,27 +979,35 @@ def _lists_text():
     return '\n'.join(out) + '\n'
 
 
-def _known_text(panel=False):
+def _known_text(panel=False, bans=''):
     """nginx's part for the browsers that signed in before: they pass the blocklists at webmail
     ($hcp_mail_listed) or, for the PANEL's own web server, at the panel ($hcp_panel_listed).
-    Someone who signed in to the panel is known at webmail too, where the cookie gets there."""
+    Someone who signed in to the panel is known at webmail too, where the cookie gets there. The
+    addresses in BANS (nginx's file) are banned here, on a list too or not: the panel's web server
+    has no other part for them, and nobody passes there from one."""
     import hcp_known
     signed, mail = hcp_known.lists()
     out = ['# HestiaCP kit (v-change-sys-blocklist-chance): browsers that signed in before',
            'map $cookie_hcp_fp $hcp_known_sig {', '\tdefault "";', '\t"~^[0-9a-f]{32}\\.(?<hcp_sig>[0-9a-f]{24})$" $hcp_sig;', '}',
            'map $hcp_known_sig $hcp_known_panel {', '\tdefault "";'] + ['\t%s 1;' % m for m in signed] + ['}']
-    if not panel:
+    if panel:
+        out += ['geo $hcp_visitor $hcp_denied {', '\tdefault "";'] + ['\t%s 1;' % ip for ip, _ in _denied(bans)] + ['}']
+    else:
         out += ['map $cookie_hcp_kb $hcp_known_mail {', '\tdefault "";'] + ['\t%s 1;' % t for t in mail] + ['}']
-    out += ['map "$hcp_known_panel%s:$hcp_listed" $%s {' % (('', 'hcp_panel_listed') if panel else ('$hcp_known_mail', 'hcp_mail_listed')),
-            '\tdefault $hcp_listed;', '\t"~^1+:(lists|community)$" "";', '}']
+    out += ['map "$hcp_known_panel%s:$hcp_listed" $%s {' % ((':$hcp_denied', 'hcp_panel_listed') if panel else ('$hcp_known_mail', 'hcp_mail_listed')),
+            '\tdefault $hcp_listed;', '\t"~^%s:(lists|community)$" "";' % ('1:' if panel else '1+'), '}']
     return '\n'.join(out) + '\n'
+
+
+def _denied(bans):
+    return re.findall(r'^\t([0-9.]+) ([a-z]+);$', bans.partition('geo $hcp_notice {')[2].partition('\n}')[0], re.M)
 
 
 def _panel_text(lists, bans):
     """The same for the panel's web server, from nginx's two files (LISTS, BANS): the address is
     taken from Cloudflare's header when the connection is from Cloudflare, and only then."""
     import hcp_security as sec
-    denied = re.findall(r'^\t([0-9.]+) ([a-z]+);$', bans.partition('geo $hcp_notice {')[2].partition('\n}')[0], re.M)
+    denied = _denied(bans)
     held = set(re.findall(r'^\t([0-9.]+)/32 ', lists.partition('geo $hcp_list_wide {')[2].partition('\n}')[0], re.M))
     text = lists.replace('geo $hcp_list_', 'geo $hcp_visitor $hcp_list_')
     text = text.replace('geo $hcp_visitor $hcp_list_wide {\n\tdefault "";', 'geo $hcp_visitor $hcp_list_wide {\n\tdefault "";' +
@@ -1021,7 +1035,7 @@ def panel_sync(on=True):
             want = {os.path.join(PANEL_DIR, 'hcp-lists.conf'): _panel_text(lists, bans),
                     os.path.join(PANEL_DIR, 'hcp-lists-server.conf'): PANEL_SERVER % {'burst': PER_MINUTE, 'port': PROXY_PORT}}
             if chance_on():
-                want[os.path.join(PANEL_DIR, 'hcp-lists.conf')] += _known_text(panel=True)
+                want[os.path.join(PANEL_DIR, 'hcp-lists.conf')] += _known_text(True, bans)
                 want[os.path.join(PANEL_DIR, 'hcp-lists-server.conf')] = \
                     want[os.path.join(PANEL_DIR, 'hcp-lists-server.conf')].replace('$hcp_listed', '$hcp_panel_listed')
             if 'hcp-lists[.]conf' not in text:
