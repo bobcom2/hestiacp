@@ -348,7 +348,9 @@ def everywhere(user=None):
     is older than on another device here; nothing says that the newest here is the newest there is."""
     db = connect()
     tidy(db)
-    devs = [d for d in mdm._rows(db, "WHERE state != 'retired' AND ownership != 'byod'") if not user or d['user'] == mdm._user(user)]
+    # as the Devices page: a record left by an account that is gone is not listed
+    users = [mdm._user(user)] if user else mdm.all_users()
+    devs = [d for d in mdm._rows(db, "WHERE state != 'retired' AND ownership != 'byod'") if d['user'] in users]
     phones = bool(db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'apps'").fetchone())
     fam, seen = {}, {}
     for dev in devs:
