@@ -18,10 +18,10 @@
 }
 
 :root.pf-v5-theme-dark {
-	--hcp-plane: #182c4b;
-	--hcp-surface: #11151c;
-	--hcp-ink: #e6ebf3;
-	--hcp-line: #262e3a;
+	--hcp-plane: #2d2e32;
+	--hcp-surface: #202124;
+	--hcp-ink: #e8eaed;
+	--hcp-line: #3a3b3f;
 	--hcp-accent: #9cc0f5;
 	--hcp-accent-strong: #bcd5fa;
 	--hcp-bad: #f07a7b;
@@ -69,8 +69,8 @@ body {
 }
 
 :root.pf-v5-theme-dark .pf-v5-c-button.pf-m-primary {
-	--pf-v5-c-button--m-primary--Color: #0c1a30;
-	--pf-v5-c-button--m-primary--hover--Color: #0c1a30;
+	--pf-v5-c-button--m-primary--Color: #141414;
+	--pf-v5-c-button--m-primary--hover--Color: #141414;
 }
 
 .pf-v5-c-form-control {
