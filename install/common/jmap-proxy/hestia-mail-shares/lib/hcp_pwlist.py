@@ -71,12 +71,12 @@ def state(d):
         return {}
 
 
-def put(path, data):
+def put(path, data, mode=0o600):
     with open(path + '.new', 'wb') as f:
         f.write(data)
         f.flush()
         os.fsync(f.fileno())
-    os.chmod(path + '.new', 0o644)
+    os.chmod(path + '.new', mode)
     os.replace(path + '.new', path)
 
 
