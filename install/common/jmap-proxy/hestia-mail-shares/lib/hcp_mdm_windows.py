@@ -520,10 +520,12 @@ def _provision(cert, ca, store, address, device_id, secret):
 
 
 def _record(db, code, name, macs, device_id):
-    """The device record of the PC that enrolls: the one its computer check made, or a new one."""
+    """The device record of the PC that enrolls: the one it had when it enrolled before (Windows
+    keeps its management ID), the one its computer check made, or a new one."""
     user, now = code['USER'], int(time.time())
-    found = None
-    dv = mdm._mod('hcp_device')
+    known = mdm._rows(db, "WHERE user = ? AND provider_id = ? AND platform = 'windows' AND state = 'active'", (user, device_id))
+    found = max(known, key=lambda r: r['last_seen'] or 0) if known else None
+    dv = None if found else mdm._mod('hcp_device')
     if dv:
         mdm.sync(db)
         try:
