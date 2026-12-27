@@ -50,6 +50,9 @@ class rcube_hestia_password {
 		curl_close($ch);
 		if (strpos($result, "ok") && !strpos($result, "error")) {
 			return PASSWORD_SUCCESS;
+		} elseif (preg_match('/^error refused: ([^\r\n]+)/m', $result, $why)) {
+			// not taken: a leaked password, or the one in use now
+			return ["code" => PASSWORD_ERROR, "message" => $why[1]];
 		} else {
 			return PASSWORD_ERROR;
 		}

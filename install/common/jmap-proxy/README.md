@@ -261,6 +261,10 @@ How each door asks:
   and, for Dovecot and root only, `/etc/dovecot/hestia-policy.conf.ext` with the secret, checks that
   Dovecot still reads its settings and takes both files back if it does not. With no answer in
   2 seconds a sign-in goes through as before.
+  With the question goes the SHA-1 of the password (webmail signs in through Dovecot too): the root
+  helper looks it up in this server's own list of leaked passwords (`v-change-sys-password-list on
+  FOLDER`, about 17 GB) and tells the owner once when it is there. The sign-in is never stopped by it.
+  New passwords on that list, or the same as the one in use, are not taken (`v-check-sys-password`).
 - **MailCraft and calendars**: the JMAP proxy (`mfa.py`, `jmap-proxy-mfa.patch`).
 - **Roundcube**: the plugin `hestia_security`, which also ends a session within a minute after
   "Not me" or a new password.

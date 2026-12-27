@@ -189,6 +189,7 @@ if ($csrf_valid && !empty($_POST["user"]) && !empty($_POST["code"]) && !empty($_
 				unset($output);
 				exec(HESTIA_CMD . "v-get-user-value " . $v_user . " RKEYEXP", $output, $return_var);
 				if ($output[0] > time() - 900) {
+					$output = [];
 					$v_password = tempnam("/tmp", "vst");
 					$fp = fopen($v_password, "w");
 					fwrite($fp, $_POST["password"] . "\n");
@@ -201,7 +202,10 @@ if ($csrf_valid && !empty($_POST["user"]) && !empty($_POST["code"]) && !empty($_
 					if (file_exists($v_password)) {
 						unlink($v_password);
 					}
-					if ($return_var > 0) {
+					if ($return_var == 2 && !empty($output)) {
+						// the password was not taken (v-check-sys-password says why)
+						$error = ucfirst(preg_replace("/^Error: /", "", end($output)));
+					} elseif ($return_var > 0) {
 						sleep(5);
 						$error = _("An internal error occurred");
 					} else {

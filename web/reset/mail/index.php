@@ -113,5 +113,10 @@ if ($return_var == 0) {
 	echo "==ok==";
 	exit();
 }
+if ($return_var == 2 && !empty($output)) {
+	// the password was not taken (v-check-sys-password says why)
+	echo "error refused: " . ucfirst(preg_replace("/^Error: /", "", end($output)));
+	exit();
+}
 echo "error v-change-mail-account-password returned non-zero: " . $return_var;
 exit();
