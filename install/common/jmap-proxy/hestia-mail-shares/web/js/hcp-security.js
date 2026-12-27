@@ -55,6 +55,7 @@
 	};
 	const state = { days: 7, token: 0 };
 	try { state.days = [1, 7, 30, 90].includes(+localStorage.getItem("hcpSecDays")) ? +localStorage.getItem("hcpSecDays") : 7; } catch (e) { /* private mode */ }
+	const earlier = () => (state.days === 1 ? "the 24 hours before" : `the ${state.days} days before`);
 	const period = () => (state.days === 1 ? "the last 24 hours" : `the last ${state.days} days`);
 	const ipLink = (ip) => (!can("history") ? `<span class="ip">${esc(ip)}</span>` : `<a class="ip" href="#address/${encodeURIComponent(ip)}">${esc(ip)}</a>`);
 	/* a mailbox's name: for who may act on a mailbox, the way to its panel */
@@ -939,7 +940,7 @@
 			/* the rounded end belongs to the whole column: its top piece can be thinner than the curve */
 			if (parts) {
 				const foot = y(0), head = Math.min(y(totals[i]), foot - 1.5), r = Math.min(4, bw / 2, foot - head), id = `col${++clips}`;
-				svg += `<clipPath id="${id}"><path d="M${x} ${foot}V${head + r}q0 ${-r} ${r} ${-r}h${bw - 2 * r}q${r} 0 ${r} ${r}V${foot}z"/></clipPath><g pointer-events="none" clip-path="url(#${id})">${parts}</g>`;
+				svg += `<clipPath id="${id}"><path d="M${x} ${foot}V${head + r}q0 ${-r} ${r} ${-r}h${bw - 2 * r}q${r} 0 ${r} ${r}V${foot}z"/></clipPath><g class="up" style="--i:${i};transform-origin:0 ${foot}px" pointer-events="none" clip-path="url(#${id})">${parts}</g>`;
 			}
 			if (figures) svg += `<text class="n" x="${L + band * i + band / 2}" y="${y(totals[i]) - 8}" text-anchor="middle">${num(totals[i])}</text>`;
 			if (i % every === 0) svg += `<text x="${L + band * i + band / 2}" y="${H - 6}" text-anchor="middle">${esc(short(label, hourly))}</text>`;
@@ -960,6 +961,98 @@
 		};
 		el.onpointermove = at;
 		el.onpointerleave = () => { cols.forEach((c) => c.classList.remove("on")); lit = -1; hideTip(); };
+	}
+	/* One line over its shaded ground, a point a day, and the average as a dashed line: for one figure over time. */
+	function area(el, labels, name, cssVar, values, hourly, height = 190) {
+		const W = Math.max(300, el.clientWidth), H = height, L = 44, B = 24, T = 14, n = labels.length, band = (W - L) / n;
+		const top = nice(Math.max(1, ...values)), y = (v) => T + (H - T - B) * (1 - v / top), x = (i) => L + band * (i + 0.5);
+		const mean = values.reduce((a, b) => a + b, 0) / (n || 1), every = Math.max(1, Math.ceil(n / Math.max(2, Math.floor((W - L) / 64))));
+		let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(name)} per ${hourly ? "hour" : "day"}">`;
+		for (let g = 0; g <= 4; g++) svg += `<line class="${g ? "gridline" : "base"}" x1="${L}" x2="${W}" y1="${y((top / 4) * g)}" y2="${y((top / 4) * g)}"/><text x="${L - 6}" y="${y((top / 4) * g) + 4}" text-anchor="end">${num((top / 4) * g)}</text>`;
+		labels.forEach((l, i) => { if (i % every === 0) svg += `<text x="${x(i)}" y="${H - 6}" text-anchor="middle">${esc(short(l, hourly))}</text>`; });
+		const line = values.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join("");
+		svg += `<g style="--c:var(${cssVar})"><path class="ground" d="${line}L${x(n - 1).toFixed(1)} ${y(0)}L${x(0).toFixed(1)} ${y(0)}Z"/><path class="line" pathLength="1" d="${line}"/>${n <= 31 ? values.map((v, i) => `<circle class="point" cx="${x(i)}" cy="${y(v)}" r="3"/>`).join("") : ""}</g>
+			<line class="mean" x1="${L}" x2="${W}" y1="${y(mean)}" y2="${y(mean)}"/><text class="mean-n" x="${W}" y="${y(mean) - 6}" text-anchor="end">average ${num(Math.round(mean))}</text>
+			<g class="here" hidden><line y1="${T}" y2="${y(0)}"/><circle r="5" style="--c:var(${cssVar})"/></g></svg>`;
+		el.innerHTML = svg;
+		const here = el.querySelector(".here");
+		el.onpointermove = (e) => {
+			const box = el.querySelector("svg").getBoundingClientRect(), i = Math.max(0, Math.min(n - 1, Math.floor(((e.clientX - box.left) / box.width * W - L) / band)));
+			here.removeAttribute("hidden");
+			here.setAttribute("transform", `translate(${x(i)} 0)`);
+			here.lastElementChild.setAttribute("cy", y(values[i]));
+			showTip(`<b>${esc(long(labels[i], hourly))}</b><span><i style="--c:var(${cssVar})"></i>${esc(name)}<em>${num(values[i])}</em></span>`, e.clientX, e.clientY);
+		};
+		el.onpointerleave = () => { here.setAttribute("hidden", ""); hideTip(); };
+	}
+	/* a mark's own words: anything with data-tip in a chart says them under the pointer */
+	const tips = (el) => {
+		el.onpointermove = (e) => { const t = e.target.closest("[data-tip]"); t ? showTip(t.dataset.tip, e.clientX, e.clientY) : hideTip(); };
+		el.onpointerleave = hideTip;
+	};
+	const share = (a, b) => (b ? Math.round((a / b) * 100) : 0);
+	/* "up 12%": against the stretch before, when there is one to compare with */
+	const moved = (now, was) => {
+		if (!was) return "";
+		const p = Math.round(((now - was) / was) * 100);
+		return p ? `${p > 0 ? "up" : "down"} ${num(Math.abs(p))}%` : "unchanged";
+	};
+	/* How far the attacks get, as a funnel: STEPS = [{n, what, say, was, css}], each a part of the one over it.
+	   A tier is as wide as its count on a log scale: 30,000 attacks and 500 addresses fit in one picture. */
+	function pipeline(el, steps) {
+		const W = Math.max(280, el.clientWidth), R = Math.min(118, W * (W < 340 ? 0.17 : 0.23)), cx = R + 2, th = W > 420 ? 58 : 46, gap = W > 420 ? 21 : 17, ry = R * 0.13, tx = cx + R + Math.min(26, W * 0.04);
+		const first = Math.log10(steps[0].n + 1) || 1, r = (n) => R * Math.max(0.14, Math.log10(n + 1) / first), H = steps.length * (th + gap) + ry * 1.4;
+		el.innerHTML = `<svg viewBox="0 0 ${W} ${H.toFixed(0)}" role="img" aria-label="${esc(steps.map((s) => `${num(s.n)} ${s.what}`).join(", "))}">${steps.map((s, i) => {
+			const a = r(s.n), next = steps[i + 1] ? r(steps[i + 1].n) : a * 0.8, b = a - (a - next) * 0.75, ra = (ry * a) / R, y0 = ry + 2 + i * (th + gap), y1 = y0 + th, mid = y0 + th / 2 + 4;
+			const tip = `<b>${num(s.n)} ${esc(s.what)}</b><span>${esc(s.say)}</span>${s.was === null ? "" : `<span>In ${earlier()}<em>${num(s.was)}</em></span>`}`;
+			return `<g class="tier" style="--i:${i};--c:var(${s.css})" data-tip="${esc(tip)}"><path class="side" d="M${cx - a} ${y0}A${a} ${ra} 0 0 0 ${cx + a} ${y0}L${cx + b} ${y1}A${b} ${(ry * b) / R} 0 0 1 ${cx - b} ${y1}Z"/><ellipse class="lid" cx="${cx}" cy="${y0}" rx="${a}" ry="${ra}"/>
+				<line class="lead" x1="${cx + (a + b) / 2 + 6}" x2="${tx - 6}" y1="${mid}" y2="${mid}"/>
+				<text x="${tx}" y="${mid - 3}"><tspan class="n">${num(s.n)}</tspan><tspan class="what" dx="6">${esc(s.what)}</tspan></text><text class="say" x="${tx}" y="${mid + 14}">${esc([s.say, s.was === null ? "" : moved(s.n, s.was)].filter(Boolean).join(", "))}</text></g>`;
+		}).join("")}</svg>`;
+		tips(el);
+	}
+	/* What the attacks were after, on six axes with a log scale; the stretch before as an outline. AIMS = [[name, mitre, now, was]] */
+	function radar(el, aims, compare) {
+		const W = Math.max(280, el.clientWidth), small = W < 440, R = small ? Math.min(86, W * 0.25) : 112, H = R * 2 + (small ? 92 : 84), cx = W / 2, cy = H / 2, n = aims.length;
+		const most = Math.max(10, ...aims.map((a) => Math.max(a[2], compare ? a[3] : 0))), edge = nice(most), far = (v) => (R * Math.log10(v + 1)) / Math.log10(edge + 1);
+		const at = (i, d) => { const t = (i / n) * Math.PI * 2 - Math.PI / 2; return [cx + d * Math.cos(t), cy + d * Math.sin(t)]; };
+		const shape = (of) => aims.map((a, i) => at(i, of(a, i)).map((v) => v.toFixed(1)).join(",")).join(" ");
+		const rings = [...Array(7)].map((_, k) => 10 ** (k + 1)).filter((v) => far(v) < R - 9);
+		let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(aims.map((a) => `${a[0]} ${num(a[2])}`).join(", "))}">`;
+		svg += `<polygon class="ring edge" points="${shape(() => R)}"/>` + rings.map((v) => `<polygon class="ring" points="${shape(() => far(v))}"/>`).join("") + aims.map((_, i) => { const [x, y] = at(i, R); return `<line class="ring" x1="${cx}" y1="${cy}" x2="${x}" y2="${y}"/>`; }).join("");
+		svg += `<g class="grow" style="transform-origin:${cx}px ${cy}px">${compare ? `<polygon class="was" points="${shape((a) => far(a[3]))}"/>` : ""}<polygon class="now" points="${shape((a) => far(a[2]))}"/>${aims.map((a, i) => { const [x, y] = at(i, far(a[2])); return `<circle class="knot" cx="${x}" cy="${y}" r="4"/>`; }).join("")}</g>`;
+		svg += rings.map((v) => `<text class="scale" text-anchor="middle" x="${at(n - 0.5, far(v) * Math.cos(Math.PI / n))[0].toFixed(1)}" y="${(at(n - 0.5, far(v) * Math.cos(Math.PI / n))[1] + 4).toFixed(1)}">${v >= 1000 ? v / 1000 + "k" : v}</text>`).join("");
+		svg += aims.map((a, i) => {
+			const [x, y] = at(i, R + 12), side = Math.abs(x - cx) < 4 ? "middle" : x > cx ? "start" : "end";
+			/* a name takes as many lines as the room beside the chart asks for */
+			const room = side === "middle" ? 14 : Math.floor((side === "start" ? W - x : x) / 6.9), lines = [];
+			for (const w of a[0].split(" ")) lines.length && (small ? `${lines.at(-1)} ${w}`.length <= room : true) ? (lines[lines.length - 1] += " " + w) : lines.push(w);
+			const y0 = side === "middle" ? (y < cy ? y - 4 - lines.length * 14 : y + 12) : y - 4;
+			const tip = `<b>${esc(a[0])}</b><span>${period()}<em>${num(a[2])}</em></span>${compare ? `<span>In ${earlier()}<em>${num(a[3])}</em></span>` : ""}${a[1] ? `<span>MITRE ATT&amp;CK: ${esc(a[1])}</span>` : ""}`;
+			const [hx, hy] = at(i, far(a[2]));
+			return `<g data-tip="${esc(tip)}"><circle class="hit" cx="${hx}" cy="${hy}" r="14"/><text x="${x}" y="${y0}" text-anchor="${side}"><tspan class="n">${num(a[2])}</tspan>${lines.map((l) => `<tspan class="what" x="${x}" dy="15">${esc(l)}</tspan>`).join("")}</text></g>`;
+		}).join("");
+		el.innerHTML = svg + "</svg>";
+		tips(el);
+	}
+	/* The 24 hours as a clock, midnight at the top: a wedge's area is how many came in that hour, in the colors of what caught them. */
+	function clock(el, series) {
+		const S = 268, c = S / 2, r0 = 24, R = 104, sum = (h) => series.reduce((a, s) => a + s[2][h], 0), most = Math.max(1, ...[...Array(24)].map((_, h) => sum(h)));
+		const far = (v) => Math.sqrt(r0 * r0 + (R * R - r0 * r0) * (v / most)), pt = (d, h) => { const t = (h / 24) * Math.PI * 2 - Math.PI / 2; return `${(c + d * Math.cos(t)).toFixed(2)} ${(c + d * Math.sin(t)).toFixed(2)}`; };
+		const wedge = (a, b, h) => `M${pt(a, h + 0.05)}L${pt(b, h + 0.05)}A${b} ${b} 0 0 1 ${pt(b, h + 0.95)}L${pt(a, h + 0.95)}A${a} ${a} 0 0 0 ${pt(a, h + 0.05)}Z`;
+		const two = (h) => String(h % 24).padStart(2, "0") + ":00";
+		let svg = `<svg viewBox="0 0 ${S} ${S}" role="img" aria-label="Attacks by hour of the day; the numbers are in the table below"><circle class="ring edge" cx="${c}" cy="${c}" r="${R}"/><circle class="ring" cx="${c}" cy="${c}" r="${far(most / 2)}"/>`;
+		for (let h = 0; h < 24; h++) {
+			let base = 0, parts = "";
+			for (const s of series) if (s[2][h]) { parts += `<path fill="var(${s[1]})" d="${wedge(far(base), far(base + s[2][h]), h)}"/>`; base += s[2][h]; }
+			const tip = `<b>${two(h)} to ${two(h + 1)}</b>${series.filter((s) => s[2][h]).map((s) => `<span><i style="--c:var(${s[1]})"></i>${esc(s[0])}<em>${num(s[2][h])}</em></span>`).join("")}<span>Total<em>${num(base)}</em></span>`;
+			svg += `<g class="hour" style="--i:${h};transform-origin:${c}px ${c}px" data-tip="${esc(tip)}"><path class="slot" d="${wedge(r0, R, h)}"/>${parts}</g>`;
+		}
+		svg += [[0, 0, -8, "middle"], [6, 8, 4, "start"], [12, 0, 17, "middle"], [18, -8, 4, "end"]].map(([h, dx, dy, a]) => { const [x, y] = pt(R, h).split(" ").map(Number); return `<text x="${x + dx}" y="${y + dy}" text-anchor="${a}">${two(h).slice(0, 2)}</text>`; }).join("");
+		/* the scale stands over the quietest hour (not one beside 00, 06, 12 or 18): nothing is drawn that far out there */
+		const quiet = [...Array(24)].map((_, h) => h).filter((h) => h % 6 && h % 6 !== 5).reduce((a, h) => (sum(h) < sum(a) ? h : a));
+		el.innerHTML = svg + [[R, most], [far(most / 2), Math.round(most / 2)]].map(([d, v]) => { const [x, y] = pt(d - 1, quiet + 0.5).split(" "); return `<text class="scale" x="${x}" y="${+y + 4}" text-anchor="middle">${num(v)}</text>`; }).join("") + "</svg>";
+		tips(el);
 	}
 	const legend = (series) => `<div class="legend">${series.map((s) => `<span><i style="--c:var(${s[1]})"></i>${esc(s[0])} <b>${num(s[2].reduce((a, b) => a + b, 0))}</b></span>`).join("")}</div>`;
 	const numbers = (labels, series, hourly) => `<details class="numbers"><summary>Show the numbers</summary><div class="scroll"><table><thead><tr><th>${hourly ? "Hour" : "Day"}</th>${series.map((s) => `<th class="num">${esc(s[0])}</th>`).join("")}</tr></thead><tbody>${labels.map((l, i) => `<tr><td>${esc(long(l, hourly))}</td>${series.map((s) => `<td class="num">${num(s[2][i])}</td>`).join("")}</tr>`).join("")}</tbody></table></div></details>`;
@@ -1769,15 +1862,42 @@
 			const change = (now, before) => {
 				if (o.COMPARABLE !== "yes" || !before) return "";
 				const p = Math.round(((now - before) / before) * 100);
-				if (Math.abs(p) < 5) return ", about the same as the stretch before";
-				return `, <span class="${p > 0 ? "up" : "down"}">${p > 0 ? "up" : "down"} ${Math.abs(p)}%</span> on the stretch before`;
+				if (Math.abs(p) < 5) return `, about the same as in ${earlier()}`;
+				return `, <span class="${p > 0 ? "up" : "down"}">${p > 0 ? "up" : "down"} ${Math.abs(p)}%</span> on ${earlier()}`;
 			};
 			const on = o.SWITCHES.filter((s) => s.ON === "yes").length;
 			$("#lede").innerHTML = o.NOW.EVENTS
 				? `In ${period()}, <b>${plural(o.NOW.EVENTS, "attack", "attacks")}</b> ${o.NOW.EVENTS === 1 ? "was" : "were"} recorded from <b>${plural(o.NOW.ADDRESSES, "address", "addresses")}</b>${change(o.NOW.EVENTS, o.BEFORE.EVENTS)}. <b>${plural(o.BANS, "ban stands", "bans stand")}</b> right now, and ${on} of ${o.SWITCHES.length} traps are on.`
 				: `Nothing was recorded in ${period()}. <b>${plural(o.BANS, "ban stands", "bans stand")}</b> right now, and ${on} of ${o.SWITCHES.length} traps are on.`;
+			/* what became of it: only from a server that counts it */
+			const N = o.NOW, B = o.BEFORE, cmp = o.COMPARABLE === "yes" && B.EVENTS > 0, was = (k) => (cmp ? B[k] : null), more = N.EVENTS > 0 && N.BANNED !== undefined;
+			const aims = more ? Object.entries(o.AIMS).map(([k, [name, mitre]]) => [name, mitre, N.AIMS[k] || 0, B.AIMS[k] || 0]) : [], by24 = SERIES.filter((s) => (t.CLOCK || {})[s[0]]).map((s) => [s[1], s[2], t.CLOCK[s[0]]]);
+			const steps = more ? [
+				{ n: N.EVENTS, what: N.EVENTS === 1 ? "attack" : "attacks", say: "recorded", was: was("EVENTS"), css: "--tier-1" },
+				{ n: N.ADDRESSES, what: N.ADDRESSES === 1 ? "address" : "addresses", say: `${(N.EVENTS / N.ADDRESSES).toFixed(1)} attacks each`, was: was("ADDRESSES"), css: "--tier-2" },
+				{ n: N.BANNED, what: "banned", say: `${share(N.BANNED, N.ADDRESSES)}% of the addresses`, was: was("BANNED"), css: "--tier-3" },
+				{ n: N.BACK, what: "tried again", say: `${share(N.BACK, N.BANNED)}% of the banned`, was: was("BACK"), css: "--bad" },
+			] : [];
+			/* a share, its bar, and where the bar stood in the stretch before */
+			const figure = (a, b, a0, b0, text) => {
+				const p = share(a, b), q = cmp && b0 && a0 !== undefined ? share(a0, b0) : null;
+				return `<div><dt>${text}</dt><dd><b>${p}<small>%</small></b><span class="meter" aria-hidden="true"><i style="width:${p}%"></i>${q === null ? "" : `<u style="left:${q}%"></u>`}</span><span class="then">${q === null ? "" : p === q ? "the same as before" : `${p > q ? "up" : "down"} from ${q}%`}</span></dd></div>`;
+			};
+			const figures = more ? `<dl class="figures">${figure(N.BANNED, N.ADDRESSES, B.BANNED, B.ADDRESSES, "of the addresses were banned")}${figure(N.AT_ONCE, N.BANNED, B.AT_ONCE, B.BANNED, "of those on their very first attack")}${N.NEW === undefined ? "" : figure(N.NEW, N.ADDRESSES, B.NEW, B.ADDRESSES, "of the addresses were new to this server")}${figure(N.CLOUDFLARE, N.EVENTS, B.CLOUDFLARE, B.EVENTS, "of the attacks were stopped at Cloudflare")}</dl>` : "";
+			const hourSum = [...Array(24)].map((_, h) => by24.reduce((a, s) => a + s[2][h], 0)), peak = hourSum.indexOf(Math.max(...hourSum)), hh = (h) => String(h % 24).padStart(2, "0") + ":00";
+			const goal = aims.reduce((a, x) => (x[2] > a[2] ? x : a), ["", "", 0]);
+			const insight = more ? `${figures}
+				<div class="grid half pair">
+					<section class="block widget" id="aims"><header><h2>What they were after</h2><p>mostly ${esc(goal[0].toLowerCase())}: ${share(goal[2], N.EVENTS)}%</p>${cmp ? `<div class="legend"><span><i style="--c:var(--accent)"></i>${period().replace(/^t/, "T")}</span><span><i class="was-key"></i>${earlier().replace(/^t/, "T")}</span></div>` : ""}</header><div class="chart" id="c-aims"></div>
+						<details class="numbers"><summary>Show the numbers</summary><div class="scroll"><table><thead><tr><th>Goal</th><th>MITRE ATT&amp;CK technique</th><th class="num">Attacks</th>${cmp ? '<th class="num">Before</th>' : ""}</tr></thead><tbody>${aims.map((a) => `<tr><td>${esc(a[0])}</td><td>${esc(a[1] || "none")}</td><td class="num">${num(a[2])}</td>${cmp ? `<td class="num">${num(a[3])}</td>` : ""}</tr>`).join("")}</tbody></table></div></details></section>
+					<section class="block widget" id="hours"><header><h2>When they come</h2><p>most from ${hh(peak)} to ${hh(peak + 1)}, server time</p></header>
+						<div class="dial"><div class="chart" id="c-hours"></div><div class="busiest"><h3>Busiest hour of each</h3><ul>${by24.map((s) => { const n = Math.max(...s[2]), h = s[2].indexOf(n); return `<li><i style="--c:var(${s[1]})"></i><span>${esc(s[0])}</span><b>${hh(h)}</b></li>`; }).join("")}</ul></div></div>
+						<details class="numbers"><summary>Show the numbers</summary><div class="scroll"><table><thead><tr><th>Hour</th>${by24.map((s) => `<th class="num">${esc(s[0])}</th>`).join("")}</tr></thead><tbody>${hourSum.map((_, h) => `<tr><td>${hh(h)}</td>${by24.map((s) => `<td class="num">${num(s[2][h])}</td>`).join("")}</tr>`).join("")}</tbody></table></div></details></section>
+				</div>` : "";
 			const reasons = Object.entries(o.BAN_REASONS).map(([k, v]) => [k, v, "", nameColour(k)]);
-			$("#activity").outerHTML = `<section class="block widget" id="activity"><header><h2>Attacks each ${hourly ? "hour" : "day"}</h2>${legend(series)}<a class="end" href="#time">More over time</a></header><div class="chart" id="c-activity"></div>${numbers(t.LABELS, series, hourly)}</section>
+			$("#activity").outerHTML = `<div class="grid lead${more ? "" : " alone"}"><section class="block widget" id="activity"><header><h2>Attacks each ${hourly ? "hour" : "day"}</h2>${legend(series)}<a class="end" href="#time">More over time</a></header><div class="chart" id="c-activity"></div>${numbers(t.LABELS, series, hourly)}</section>
+				${more ? `<section class="block widget" id="path"><header><h2>From attack to ban</h2>${cmp ? `<p>and the change on ${earlier()}</p>` : ""}</header><div class="chart" id="c-path"></div><p class="hint">Widths follow a log scale, so small counts stay visible.</p></section>` : ""}</div>
+				${insight}
 				<div class="grid">${mapBlock(true)}</div>
 				<div class="grid two">
 					${latestBlock(o.FEED)}
@@ -1786,8 +1906,14 @@
 						${block(`<h2>Traps</h2><a class="end" href="#traps">Switch them</a>`, `<div class="body flush"><table><tbody>${o.SWITCHES.map((s) => `<tr><td><span class="kind"><i style="--c:${TRAP_OF[s.KEY] ? colour(TRAP_OF[s.KEY]) : "var(--s-bans)"}"></i>${esc(s.NAME)}</span></td><td class="num">${s.ON === "yes" ? pill("good", "ok", "On") : pill("off", "off", "Off")}</td></tr>`).join("")}</tbody></table></div>`)}
 					</div>
 				</div>`;
-			redraw = () => columns($("#c-activity"), t.LABELS, series, hourly);
+			redraw = () => {
+				columns($("#c-activity"), t.LABELS, series, hourly, more ? 262 : 230);
+				if (more) { pipeline($("#c-path"), steps); radar($("#c-aims"), aims, cmp); clock($("#c-hours"), by24); }
+			};
+			/* the charts draw themselves in once: not again when the window changes size */
+			main.classList.add("draw");
 			redraw();
+			setTimeout(() => main.classList.remove("draw"), 1600);
 			fillMap(mine);
 		},
 
@@ -1821,8 +1947,10 @@
 						${block(`<h2>What the traps caught</h2>`, `<div class="body flush">${rank(traps, "", `<b>Nothing yet.</b>The traps caught nothing in ${period()}. Their switches are under <a href="#traps">Traps</a>.`)}</div>`)}
 					</div>
 				</div>`;
-			redraw = () => { columns($("#c-a"), t.LABELS, series, hourly); columns($("#c-b"), t.LABELS, bans, hourly, 150); };
+			redraw = () => { columns($("#c-a"), t.LABELS, series, hourly); area($("#c-b"), t.LABELS, bans[0][0], "--accent", t.BANS, hourly); };
+			main.classList.add("draw");
 			redraw();
+			setTimeout(() => main.classList.remove("draw"), 1600);
 			$("#heat").onpointermove = (e) => { const c = e.target.closest("[data-tip]"); c ? showTip(esc(c.dataset.tip), e.clientX, e.clientY) : hideTip(); };
 			$("#heat").onpointerleave = hideTip;
 		},
@@ -5647,9 +5775,104 @@ ${andro.ENTERPRISE ? `<label for="md-how">How</label><select id="md-how"><option
 	let opened = [], shown = "";
 	try { opened = (localStorage.getItem("hcpSecMenu") || "").split(","); } catch (e) { /* private mode */ }
 	const unfold = (b, on) => b.setAttribute("aria-expanded", String(on));
+	/* wide screens: the menu is a slim bar. Pointing at one of its headings (or pressing it) rolls a panel
+	   down from the page's head, with every page there is in a column under its heading; pressed, it stays
+	   until it is pressed again, Escape, or a press anywhere else. */
+	const wide = matchMedia("(min-width: 821px)"), pages = document.createElement("div"), mark = document.createElement("i");
+	pages.className = "pages";
+	pages.id = "pages";
+	pages.inert = true;
+	mark.className = "at";
+	/* the parts of Devices people go to by themselves */
+	const PARTS = { mdm: [["enrol", "Enroll a device"], ["software", "Software"], ["policy", "Policy"]].concat(USER_MODE ? [] : [["control", "Firewall & USB"], ["updates", "Updates"]], [["map", "Map"], ["report", "Report"], ["activity", "Activity"]]) };
+	pages.innerHTML = `<div class="cols" style="--n:${cats.length}"><i class="beam" aria-hidden="true"></i>${cats.map((b, i) => `<section data-col="${b.dataset.cat}" style="--i:${i}" aria-labelledby="col-${b.dataset.cat}"><h2 id="col-${b.dataset.cat}">${b.querySelector(".full").innerHTML}</h2><ul>${[...b.nextElementSibling.querySelectorAll("a")].map((a) => [[a.dataset.view, a.textContent]].concat((PARTS[a.dataset.view] || []).map(([k, t]) => [a.dataset.view + "/" + k, t])).map(([to, t]) => `<li><a href="#${to}">${esc(t)}</a></li>`).join("")).join("")}</ul></section>`).join("")}</div>`;
+	let openCat = null, held = false, soon = 0;
+	const column = (b) => pages.querySelector(`[data-col="${b.dataset.cat}"]`);
+	const place = () => {
+		pages.style.setProperty("--bar", Math.round($(".bar").getBoundingClientRect().bottom) + "px");
+		if (!openCat) return;
+		const c = column(openCat);
+		pages.style.setProperty("--x", c.offsetLeft + "px");
+		pages.style.setProperty("--w", c.offsetWidth + "px");
+		mark.style.setProperty("--y", openCat.getBoundingClientRect().top - $(".rail").getBoundingClientRect().top + $(".rail").scrollTop + "px");
+		mark.style.setProperty("--h", openCat.offsetHeight + "px");
+	};
+	const showPages = (b, hold, focus) => {
+		clearTimeout(soon);
+		const fresh = !openCat;
+		held = held || !!hold;
+		openCat = b;
+		cats.forEach((x) => unfold(x, x === b));
+		pages.querySelectorAll("[data-col]").forEach((c) => c.classList.toggle("lit", c === column(b)));
+		/* opening: the light is there already; going on to another heading: it slides over */
+		if (fresh) { pages.classList.add("still"); mark.classList.add("still"); }
+		place();
+		if (fresh) { pages.offsetWidth; pages.classList.remove("still"); mark.classList.remove("still"); }
+		pages.inert = false;
+		pages.classList.add("open");
+		mark.classList.add("on");
+		if (focus) (column(b).querySelector('[aria-current="page"]') || column(b).querySelector("a")).focus({ preventScroll: true });
+	};
+	const hidePages = (back) => {
+		clearTimeout(soon);
+		if (!openCat) return;
+		const b = openCat;
+		openCat = null;
+		held = false;
+		unfold(b, false);
+		if (back) b.focus();
+		pages.inert = true;
+		pages.classList.remove("open");
+		mark.classList.remove("on");
+	};
+	if (cats.length) {
+		$(".rail").after(pages);
+		$(".rail").append(mark);
+		$(".rail").addEventListener("pointerover", (e) => {
+			if (e.pointerType !== "mouse" || !wide.matches) return;
+			const b = e.target.closest("[data-cat]");
+			clearTimeout(soon);
+			if (b && b !== openCat) soon = setTimeout(() => showPages(b), openCat ? 60 : 110);
+			else if (!b && openCat && !held) soon = setTimeout(hidePages, 260);
+		});
+		[$(".rail"), pages].forEach((el) => el.addEventListener("pointerleave", (e) => {
+			if (e.pointerType !== "mouse") return;
+			clearTimeout(soon);
+			if (openCat && !held) soon = setTimeout(hidePages, 260);
+		}));
+		pages.addEventListener("pointerenter", () => clearTimeout(soon));
+		pages.addEventListener("click", (e) => { if (e.target.closest("a")) hidePages(); });
+		pages.addEventListener("focusout", (e) => { if (e.relatedTarget && !pages.contains(e.relatedTarget) && !e.relatedTarget.closest(".rail")) hidePages(); });
+		pages.addEventListener("keydown", (e) => {
+			const a = e.target.closest("a"), step = { ArrowDown: [0, 1], ArrowUp: [0, -1], ArrowRight: [1, 0], ArrowLeft: [-1, 0] }[e.key];
+			if (!a || !step) return;
+			e.preventDefault();
+			const c = a.closest("[data-col]"), i = cats.findIndex((b) => column(b) === c), to = cats[(i + step[0] + cats.length) % cats.length], links = [...column(to).querySelectorAll("a")], at = [...c.querySelectorAll("a")].indexOf(a);
+			if (step[0]) showPages(to);
+			links[step[0] ? Math.min(at, links.length - 1) : (at + step[1] + links.length) % links.length].focus();
+		});
+		document.addEventListener("keydown", (e) => { if (e.key === "Escape" && openCat) { e.stopPropagation(); hidePages(true); } }, true);
+		document.addEventListener("pointerdown", (e) => { if (openCat && !e.target.closest(".rail, .pages")) hidePages(); });
+		addEventListener("resize", place);
+	}
+	/* narrow: each heading opens and closes its own list, and the ones opened by hand are remembered */
+	const folds = () => {
+		hidePages();
+		const over = ($('.nav a[aria-current="page"]') || document.body).closest(".cat");
+		cats.forEach((b) => {
+			b.setAttribute("aria-controls", wide.matches ? "pages" : "nav-" + b.dataset.cat);
+			unfold(b, !wide.matches && (opened.includes(b.dataset.cat) || (!!over && over.contains(b))));
+		});
+	};
+	wide.addEventListener("change", folds);
+	folds();
 	cats.forEach((b) => {
-		unfold(b, opened.includes(b.dataset.cat));
-		b.onclick = () => {
+		b.onclick = (e) => {
+			if (wide.matches) {
+				if (openCat === b && held) hidePages();
+				else showPages(b, true, e.detail === 0);
+				return;
+			}
 			const on = b.getAttribute("aria-expanded") !== "true";
 			unfold(b, on);
 			opened = opened.filter((k) => k && k !== b.dataset.cat).concat(on ? b.dataset.cat : []);
@@ -5667,7 +5890,7 @@ ${andro.ENTERPRISE ? `<label for="md-how">How</label><select id="md-how"><option
 	menu.onclick = () => openMenu(!rail.classList.contains("open"));
 	rail.addEventListener("keydown", (e) => { if (e.key === "Escape" && rail.classList.contains("open")) { openMenu(false); menu.focus(); } });
 	/* (the section that is open already: nothing to go to, only the menu to put away) */
-	rail.addEventListener("click", (e) => { if (e.target.closest(".nav a, .brand")) openMenu(false); });
+	rail.addEventListener("click", (e) => { if (e.target.closest(".nav a, .brand")) { openMenu(false); hidePages(); } });
 	matchMedia("(max-width: 820px)").addEventListener("change", () => openMenu(false));
 	async function route(e) {
 		let [name, ...rest] = (location.hash.slice(1) || HOME).split("/");
@@ -5684,11 +5907,12 @@ ${andro.ENTERPRISE ? `<label for="md-how">How</label><select id="md-how"><option
 		document.querySelectorAll(".nav a").forEach((a) => (a.dataset.view === view ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
 		const cur = $('.nav a[aria-current="page"]');
 		if (cur && shown !== view) {
-			const over = cur.closest(".cat");
 			/* the others opened by themselves close again */
-			cats.forEach((b) => unfold(b, opened.includes(b.dataset.cat) || (!!over && over.contains(b))));
-			if (!menu.offsetParent) cur.scrollIntoView({ block: "nearest" });
+			folds();
 		}
+		const here = location.hash.slice(1).split("/").slice(0, 2).join("/");
+		const links = [...pages.querySelectorAll("a")], exact = links.find((a) => a.hash === "#" + here) || links.find((a) => a.hash === "#" + view);
+		links.forEach((a) => (a === exact ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
 		shown = view;
 		document.querySelector(".range").hidden = NOW.includes(view);
 		$("#lookup").hidden = view === "address" || !can("history");
