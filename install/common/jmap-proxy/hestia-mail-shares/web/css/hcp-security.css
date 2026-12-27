@@ -1,59 +1,61 @@
 /* The security dashboard (web/list/security).
    One coloured shell (the menu and the head of every page), one sheet under it with no boxes on it,
-   and beside a list a tinted column for what goes with it. Colour is for the shell, for the three
+   and beside a list a tinted column for what goes with it. Navy is the colour of the shell and of what can be pressed; the rest is for the three
    series of the charts and for trouble: what is fine is plain ink with a tick.
    Bahnschrift, the DIN letter of gauges and road signs, for titles and figures (DIN Alternate on
    Apple, Roboto Condensed on Android: all of them already there), the system's face for reading,
    monospace for addresses and paths only. */
 :root {
 	color-scheme: light;
-	--shell: #c9dbd2;
-	--shell-2: #b7cec3;
-	--shell-ink: #14251e;
-	--shell-ink-2: #31483e;
-	--surface: #fcfdfc;
-	--sunk: #ecf2ef;
-	--ink: #14211c;
-	--ink-2: #44554d;
-	--ink-3: #586961;
-	--line: #dce5e0;
-	--line-2: #b6c6be;
-	--field: #75877e;
-	--accent: #0b5d48;
-	--accent-wash: #d6e9e0;
-	--act: #114b3b;
-	--act-2: #0b382c;
+	--shell: #17335c;
+	--shell-2: #284a7c;
+	--shell-ink: #f2f6fc;
+	--shell-ink-2: #bccbe2;
+	--here: #fcfcfd;
+	--here-ink: #17335c;
+	--surface: #fcfcfd;
+	--sunk: #eef2f7;
+	--ink: #131c2b;
+	--ink-2: #455166;
+	--ink-3: #5a6679;
+	--line: #dde3ec;
+	--line-2: #b7c2d2;
+	--field: #76849a;
+	--accent: #1b4f9c;
+	--accent-wash: #dbe6f6;
+	--act: #17407c;
+	--act-2: #0f2e5c;
 	--on-act: #ffffff;
-	--s-crowdsec: #2b6cb0;
+	--s-crowdsec: #2a9178;
 	--s-cloudflare: #c8571b;
-	--s-decoys: #2a9178;
-	--s-bans: #56665f;
+	--s-decoys: #2b6cb0;
+	--s-bans: #5a6679;
 	--good: #17703f;
 	--good-wash: #dff0e5;
 	--bad: #b0261f;
 	--bad-wash: #fbe5e2;
 	--warn: #855000;
 	--warn-wash: #fbedd0;
-	--heat-0: #ecf2ef;
-	--heat-1: #c4dcd1;
-	--heat-2: #96c2af;
-	--heat-3: #65a48c;
-	--heat-4: #39836a;
-	--heat-5: #1b634f;
-	--heat-6: #0a4031;
-	--sea: #dde9e3;
-	--land: #fbfdfc;
-	--coast: #97aea3;
-	--mesh: rgba(20, 60, 45, 0.07);
-	--mark: #14211c;
-	--quiet: #eef4f1;
+	--heat-0: #eef2f7;
+	--heat-1: #c9d8ec;
+	--heat-2: #9dbbe0;
+	--heat-3: #6c99cf;
+	--heat-4: #4176b5;
+	--heat-5: #235391;
+	--heat-6: #123463;
+	--sea: #dce6f2;
+	--land: #fcfdfe;
+	--coast: #97a8be;
+	--mesh: rgba(20, 45, 90, 0.07);
+	--mark: #131c2b;
+	--quiet: #eef3f9;
 	--us-1: #f5d3bf;
 	--us-2: #ecae8a;
 	--us-3: #df8757;
 	--us-4: #c8571b;
 	--us-5: #9a3f10;
 	--us-6: #672908;
-	--shadow: 0 1px 2px rgba(20, 50, 40, 0.08), 0 14px 32px -14px rgba(20, 50, 40, 0.34);
+	--shadow: 0 1px 2px rgba(15, 35, 70, 0.08), 0 14px 32px -14px rgba(15, 35, 70, 0.36);
 	--sans: "Segoe UI Variable Text", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 	--head: Bahnschrift, "DIN Alternate", sans-serif-condensed, "Roboto Condensed", "Helvetica Neue", Arial, sans-serif;
 	--mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace;
@@ -62,46 +64,48 @@
 /* the script in the page's head always sets data-theme (the saved choice, else the system's), so dark is written once */
 :root[data-theme="dark"] {
 	color-scheme: dark;
-	--shell: #1e352c;
-	--shell-2: #2a473c;
-	--shell-ink: #e8f2ed;
-	--shell-ink-2: #b2c8be;
-	--surface: #141a17;
-	--sunk: #1c2521;
-	--ink: #e7eeea;
-	--ink-2: #aab9b1;
-	--ink-3: #8fa098;
-	--line: #29342f;
-	--line-2: #44554d;
-	--field: #71837a;
-	--accent: #7dd0b3;
-	--accent-wash: #1d3d32;
-	--act: #93dcc2;
-	--act-2: #b4ecd8;
-	--on-act: #0b2018;
-	--s-crowdsec: #4a90dc;
+	--shell: #182c4b;
+	--shell-2: #263f66;
+	--shell-ink: #eaf1fb;
+	--shell-ink-2: #b3c3dc;
+	--here: #a9c8f6;
+	--here-ink: #0c1a30;
+	--surface: #11151c;
+	--sunk: #1a202a;
+	--ink: #e6ebf3;
+	--ink-2: #a9b4c4;
+	--ink-3: #8d99ab;
+	--line: #262e3a;
+	--line-2: #414d5f;
+	--field: #6d7b90;
+	--accent: #8ab4f2;
+	--accent-wash: #1c3355;
+	--act: #9cc0f5;
+	--act-2: #bcd5fa;
+	--on-act: #0c1a30;
+	--s-crowdsec: #2c9c80;
 	--s-cloudflare: #dd7433;
-	--s-decoys: #2c9c80;
-	--s-bans: #93a49b;
+	--s-decoys: #4a90dc;
+	--s-bans: #8d99ab;
 	--good: #6fce94;
 	--good-wash: #1a3324;
 	--bad: #f58c82;
 	--bad-wash: #3b1e1b;
 	--warn: #efbd63;
 	--warn-wash: #352a12;
-	--heat-0: #1c2521;
-	--heat-1: #1d4436;
-	--heat-2: #22604c;
-	--heat-3: #2c7f65;
-	--heat-4: #42a386;
-	--heat-5: #70c5a9;
-	--heat-6: #b0e7d2;
-	--sea: #101613;
-	--land: #26352e;
-	--coast: #50685c;
-	--mesh: rgba(180, 230, 208, 0.045);
-	--mark: #eef7f3;
-	--quiet: #223029;
+	--heat-0: #1a202a;
+	--heat-1: #1b3558;
+	--heat-2: #21508a;
+	--heat-3: #2f6db5;
+	--heat-4: #4f8fd8;
+	--heat-5: #83b3ea;
+	--heat-6: #bfd8f7;
+	--sea: #0d1118;
+	--land: #232c3a;
+	--coast: #4d5c73;
+	--mesh: rgba(170, 200, 245, 0.045);
+	--mark: #eef3fb;
+	--quiet: #1e2632;
 	--us-1: #4b2c18;
 	--us-2: #743b1c;
 	--us-3: #a34e20;
@@ -155,7 +159,7 @@ svg { display: block; }
 }
 .nav svg, .ghost svg, .menu svg { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .nav a:hover, .ghost:hover, .cat button:hover { background: var(--shell-2); color: var(--shell-ink); }
-.nav a[aria-current="page"] { background: var(--act); color: var(--on-act); font-weight: 600; }
+.nav a[aria-current="page"] { background: var(--here); color: var(--here-ink); font-weight: 600; }
 /* the menu's headings: each opens and closes the sections under it */
 .nav .cat ul { display: grid; gap: 1px; padding-bottom: 8px; }
 .cat button { justify-content: space-between; color: var(--shell-ink); font-weight: 600; }
@@ -164,7 +168,7 @@ svg { display: block; }
 .cat button[aria-expanded="true"] svg { transform: rotate(90deg); }
 .cat button[aria-expanded="false"] + ul { display: none; }
 /* closed over the section that is open: the heading shows where you are */
-.cat:has(a[aria-current="page"]) button[aria-expanded="false"] { background: var(--act); color: var(--on-act); }
+.cat:has(a[aria-current="page"]) button[aria-expanded="false"] { background: var(--here); color: var(--here-ink); }
 .rail-foot { margin-top: auto; display: grid; gap: 1px; }
 .menu { display: none; }
 .work { min-width: 0; background: var(--surface); }
@@ -176,15 +180,15 @@ svg { display: block; }
 .bar h1 { font: 600 1.87rem/1.15 var(--head); letter-spacing: -0.005em; margin-right: auto; text-wrap: balance; }
 .lookup input {
 	width: min(300px, 46vw); min-height: 36px; padding: 6px 12px; border: 1px solid transparent; border-radius: 6px;
-	background: color-mix(in srgb, var(--surface) 78%, transparent); color: var(--ink); font-family: var(--mono); font-size: 0.87rem;
+	background: color-mix(in srgb, var(--shell-ink) 13%, transparent); color: var(--shell-ink); font-family: var(--mono); font-size: 0.87rem;
 }
-.lookup input:hover, .lookup input:focus { background: var(--surface); }
-.lookup input::placeholder { color: var(--ink-2); font-family: var(--sans); opacity: 1; }
+.lookup input:hover, .lookup input:focus { background: color-mix(in srgb, var(--shell-ink) 20%, transparent); }
+.lookup input::placeholder { color: var(--shell-ink-2); font-family: var(--sans); opacity: 1; }
 .range { display: flex; gap: 2px; }
 .range[hidden] { display: none; }
 .range button { min-height: 36px; padding: 6px 11px; border: 0; border-radius: 6px; background: none; color: var(--shell-ink-2); cursor: pointer; white-space: nowrap; }
 .range button:hover { background: var(--shell-2); color: var(--shell-ink); }
-.range button[aria-pressed="true"] { background: var(--act); color: var(--on-act); font-weight: 600; }
+.range button[aria-pressed="true"] { background: var(--here); color: var(--here-ink); font-weight: 600; }
 main { padding: 0 var(--edge) 72px; outline: none; }
 main > :first-child:not(.lede, .mdm-tabs, .rp-printhead) { margin-top: 30px; }
 
@@ -202,6 +206,10 @@ main > .lede:not(:is(.grid, .part, .block) ~ .lede) .pill, main > .lede + .vi-fl
 main > .lede + .vi-flags { font-size: 1rem; }
 main > .lede:not(:is(.grid, .part, .block) ~ .lede) :is(.btn, select) { font-size: 1rem; }
 main > .rp-tools:not(.grid ~ *) { font-size: 1rem; padding-block: 0 14px; padding-right: var(--edge); }
+/* buttons and fields that stand on the shell */
+main > .lede:not(:is(.grid, .part, .block) ~ .lede) .btn, main > .rp-tools:not(.grid ~ *) .btn { background-color: var(--shell-2); color: var(--shell-ink); }
+main > .rp-tools:not(.grid ~ *) .btn[aria-current="page"] { background-color: var(--here); color: var(--here-ink); }
+main > :is(.lede, .rp-tools, .mdm-tabs:first-child):not(.grid ~ *) :focus-visible { outline-color: var(--shell-ink); }
 /* the first thing on the sheet */
 main > .lede:not(:is(.grid, .part, .block) ~ .lede) + :not(.vi-flags, .mdm-tabs), main > .lede + .vi-flags + * { margin-top: 30px; }
 #lede { font: 400 1.6rem/1.35 var(--head); padding-right: max(var(--edge), calc(100% - 74ch)); color: var(--shell-ink); }
@@ -625,7 +633,7 @@ main > .mdm-tabs:first-child .btn:hover { background: var(--shell-2); color: var
 /* (as far left as the title over them) */
 main > .mdm-tabs:first-child { padding-left: calc(var(--edge) - 11px); }
 .mdm-tabs .btn[aria-current="page"] { background: color-mix(in srgb, var(--ink) 11%, transparent); font-weight: 600; }
-main > .mdm-tabs:first-child .btn[aria-current="page"] { background: var(--surface); color: var(--ink); }
+main > .mdm-tabs:first-child .btn[aria-current="page"] { background: var(--here); color: var(--here-ink); }
 .mdm-tabs.sub { margin: 0 0 12px -11px; }
 .mdm-tabs .count { margin-left: 2px; color: var(--ink-3); font-size: 0.93rem; font-weight: 400; font-variant-numeric: tabular-nums; }
 .mdm-policy .check input { margin-top: 3px; flex: none; }
@@ -650,7 +658,7 @@ main > .mdm-tabs:first-child .btn[aria-current="page"] { background: var(--surfa
 .mdm-qr.big { width: 340px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 0 10px; }
 .chips .btn[aria-pressed="true"] { background: var(--act); color: var(--on-act); font-weight: 600; }
-.smap { position: relative; height: 340px; margin-top: 4px; border-radius: 4px; overflow: hidden; background: #e3e9e6; }
+.smap { position: relative; height: 340px; margin-top: 4px; border-radius: 4px; overflow: hidden; background: #e3e8ef; }
 .smap.tall { height: min(62vh, 520px); margin-bottom: 12px; }
 .sm-view { position: absolute; inset: 0; overflow: hidden; cursor: grab; touch-action: none; user-select: none; }
 .sm-view.moving { cursor: grabbing; }
@@ -662,7 +670,7 @@ main > .mdm-tabs:first-child .btn[aria-current="page"] { background: var(--surfa
 .sm-ring { position: absolute; transform: translate(-50%, -50%); border-radius: 50%; background: color-mix(in srgb, var(--pin, #1d5fc2) 14%, transparent); border: 1.5px solid color-mix(in srgb, var(--pin, #1d5fc2) 70%, transparent); box-sizing: border-box; }
 .sm-pin { position: absolute; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; background: var(--pin, #1d5fc2); border: 3px solid #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.55); box-sizing: border-box; pointer-events: auto; }
 a.sm-pin:hover, a.sm-pin:focus-visible { filter: brightness(0.8); outline: 2px solid var(--pin, #0b3f8f); outline-offset: 2px; z-index: 2; }
-.sm-name { position: absolute; transform: translate(14px, -50%); padding: 1px 6px; border-radius: 4px; background: rgba(255, 255, 255, 0.92); color: #14211c; font-size: 0.87rem; font-weight: 600; white-space: nowrap; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3); }
+.sm-name { position: absolute; transform: translate(14px, -50%); padding: 1px 6px; border-radius: 4px; background: rgba(255, 255, 255, 0.92); color: #131c2b; font-size: 0.87rem; font-weight: 600; white-space: nowrap; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3); }
 .sm-zoom { position: absolute; top: 10px; right: 10px; display: grid; gap: 4px; }
 .sm-zoom .btn { min-width: 44px; min-height: 44px; padding: 0 8px; font-size: 1.2rem; background: var(--surface); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3); }
 .sm-credit { position: absolute; right: 0; bottom: 0; padding: 1px 6px; background: rgba(255, 255, 255, 0.85); color: #15181c; font-size: 0.72rem; border-top-left-radius: 4px; }
@@ -881,12 +889,12 @@ a.sm-pin:hover, a.sm-pin:focus-visible { filter: brightness(0.8); outline: 2px s
 .rp-tile .pill { justify-self: start; margin-top: 4px; }
 .rp-printhead { display: none; }
 @media print {
-	:root, :root[data-theme="dark"] { --shell: #fff; --shell-ink: #14211c; --shell-ink-2: #44554d; --surface: #fff; --ink: #14211c; --ink-2: #44554d; --ink-3: #56665f; --line: #d5ddd9; --line-2: #b6c6be; --sunk: #eef2f0; --accent: #0b5d48; color-scheme: light; }
-	body { background: #fff; color: #14211c; }
+	:root, :root[data-theme="dark"] { --shell: #fff; --shell-ink: #131c2b; --shell-ink-2: #455166; --surface: #fff; --ink: #131c2b; --ink-2: #455166; --ink-3: #5a6679; --line: #dde3ec; --line-2: #b7c2d2; --sunk: #eef2f7; --accent: #1b4f9c; color-scheme: light; }
+	body { background: #fff; color: #131c2b; }
 	.shell { display: block; }
 	.rail, .bar, .skip, .mdm-tabs, .rp-noprint, #say, .toast { display: none !important; }
 	main { padding: 0; max-width: none; }
-	.rp-printhead { display: block; margin-bottom: 8px; font-size: 0.9rem; color: #44554d; }
+	.rp-printhead { display: block; margin-bottom: 8px; font-size: 0.9rem; color: #455166; }
 	.block, .rp-tile { break-inside: avoid; }
 	.scroll { overflow: visible; }
 	a { color: inherit; text-decoration: none; }

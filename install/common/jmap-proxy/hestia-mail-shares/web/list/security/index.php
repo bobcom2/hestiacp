@@ -118,7 +118,7 @@ if (!$sd_admin && !$sd_user) {
 	header("Cache-Control: no-store");
 	echo '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' .
 		'<meta name="color-scheme" content="light dark"><title>Security</title>' .
-		'<style>:root { color-scheme: light dark; --shell: light-dark(#c9dbd2, #1e352c); --ink: light-dark(#14251e, #e8f2ed) }' .
+		'<style>:root { color-scheme: light dark; --shell: light-dark(#17335c, #182c4b); --ink: #f2f6fc }' .
 		'body { margin: 0; min-height: 100vh; box-sizing: border-box; padding: 15vh 1.5rem 3rem; background: var(--shell); color: var(--ink); font: 1.06rem/1.5 "Segoe UI Variable Text", system-ui, sans-serif }' .
 		'main { max-width: 34rem; margin: 0 auto } h1 { margin: 0 0 .6rem; font: 600 1.9rem/1.15 Bahnschrift, "DIN Alternate", sans-serif-condensed, sans-serif }' .
 		'a { color: inherit; text-underline-offset: 3px } p a { display: inline-block; margin-right: 1.4rem; padding: .7rem 0 }</style>' .

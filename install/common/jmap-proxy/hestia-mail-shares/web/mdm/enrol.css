@@ -2,34 +2,34 @@
    readable on a phone. The same colours as the security dashboard. */
 :root {
 	color-scheme: light dark;
-	--plane: #c9dbd2;
-	--surface: #fcfdfc;
-	--ink: #14211c;
-	--ink-2: #44554d;
-	--line: #dce5e0;
-	--field: #6f8379;
-	--accent: #0b5d48;
-	--act: #114b3b;
+	--plane: #17335c;
+	--surface: #fcfcfd;
+	--ink: #131c2b;
+	--ink-2: #455166;
+	--line: #dde3ec;
+	--field: #76849a;
+	--accent: #1b4f9c;
+	--act: #17407c;
 	--on-act: #fff;
 	--bad: #b0261f;
 	--bad-wash: #fbe5e2;
-	--sunk: #ecf2ef;
+	--sunk: #eef2f7;
 	--head: Bahnschrift, "DIN Alternate", "Roboto Condensed", sans-serif-condensed, "Segoe UI", system-ui, sans-serif;
 }
 @media (prefers-color-scheme: dark) {
 	:root {
-		--plane: #1e352c;
-		--surface: #141a17;
-		--ink: #e7eeea;
-		--ink-2: #aab9b1;
-		--line: #29342f;
-		--field: #71857b;
-		--accent: #7dd0b3;
-		--act: #93dfc1;
-		--on-act: #10201a;
+		--plane: #182c4b;
+		--surface: #11151c;
+		--ink: #e6ebf3;
+		--ink-2: #a9b4c4;
+		--line: #262e3a;
+		--field: #6d7b90;
+		--accent: #8ab4f2;
+		--act: #9cc0f5;
+		--on-act: #0c1a30;
 		--bad: #ff9a8f;
 		--bad-wash: #3a1f1c;
-		--sunk: #1c2521;
+		--sunk: #1a202a;
 	}
 }
 * { box-sizing: border-box; }

@@ -1,11 +1,11 @@
 /* HestiaCP kit: the sign-in page in BezearOps' look (colors of hcp-security.css) */
 :root {
-	--hcp-plane: #c9dbd2;
-	--hcp-surface: #fdfefd;
-	--hcp-ink: #14211c;
-	--hcp-line: #d5ddd9;
-	--hcp-accent: #0b5d48;
-	--hcp-accent-strong: #084636;
+	--hcp-plane: #17335c;
+	--hcp-surface: #fcfcfd;
+	--hcp-ink: #131c2b;
+	--hcp-line: #dde3ec;
+	--hcp-accent: #1b4f9c;
+	--hcp-accent-strong: #123a78;
 	--hcp-bad: #c02b2c;
 	--pf-v5-global--FontFamily--text: "Segoe UI Variable Text", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 	--pf-v5-global--FontFamily--heading: Bahnschrift, "DIN Alternate", "Roboto Condensed", sans-serif-condensed, "Segoe UI", system-ui, sans-serif;
@@ -18,12 +18,12 @@
 }
 
 :root.pf-v5-theme-dark {
-	--hcp-plane: #1e352c;
-	--hcp-surface: #141a17;
-	--hcp-ink: #e8f2ed;
-	--hcp-line: #2b3631;
-	--hcp-accent: #93dfc1;
-	--hcp-accent-strong: #b5ecd5;
+	--hcp-plane: #182c4b;
+	--hcp-surface: #11151c;
+	--hcp-ink: #e6ebf3;
+	--hcp-line: #262e3a;
+	--hcp-accent: #9cc0f5;
+	--hcp-accent-strong: #bcd5fa;
 	--hcp-bad: #f07a7b;
 	--pf-v5-global--BackgroundColor--100: var(--hcp-surface);
 }
@@ -52,8 +52,8 @@ body {
 #kc-header,
 #kc-header-wrapper,
 .pf-v5-c-login__header .pf-v5-c-brand {
-	--pf-v5-c-login__header--Color: var(--hcp-ink);
-	color: var(--hcp-ink) !important;
+	--pf-v5-c-login__header--Color: #f2f6fc;
+	color: #f2f6fc !important;
 	font-weight: 650;
 	font-size: 1.15rem;
 	text-transform: none;
@@ -69,8 +69,8 @@ body {
 }
 
 :root.pf-v5-theme-dark .pf-v5-c-button.pf-m-primary {
-	--pf-v5-c-button--m-primary--Color: #10201a;
-	--pf-v5-c-button--m-primary--hover--Color: #10201a;
+	--pf-v5-c-button--m-primary--Color: #0c1a30;
+	--pf-v5-c-button--m-primary--hover--Color: #0c1a30;
 }
 
 .pf-v5-c-form-control {
