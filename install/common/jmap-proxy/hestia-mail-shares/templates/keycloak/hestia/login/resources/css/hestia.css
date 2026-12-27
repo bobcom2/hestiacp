@@ -1,32 +1,30 @@
 /* HestiaCP kit: the sign-in page in BezearOps' look (colors of hcp-security.css) */
 :root {
-	--hcp-plane: #f4f5f7;
-	--hcp-surface: #ffffff;
-	--hcp-ink: #15181c;
-	--hcp-line: #e1e4e9;
-	--hcp-accent: #1d5fc2;
-	--hcp-accent-strong: #174d9e;
+	--hcp-plane: #c9dbd2;
+	--hcp-surface: #fdfefd;
+	--hcp-ink: #14211c;
+	--hcp-line: #d5ddd9;
+	--hcp-accent: #0b5d48;
+	--hcp-accent-strong: #084636;
 	--hcp-bad: #c02b2c;
-	--hcp-shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 8px 24px -12px rgba(16, 24, 40, 0.18);
-	--pf-v5-global--FontFamily--text: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-	--pf-v5-global--FontFamily--heading: var(--pf-v5-global--FontFamily--text);
+	--pf-v5-global--FontFamily--text: "Segoe UI Variable Text", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+	--pf-v5-global--FontFamily--heading: Bahnschrift, "DIN Alternate", "Roboto Condensed", sans-serif-condensed, "Segoe UI", system-ui, sans-serif;
 	--pf-v5-global--primary-color--100: var(--hcp-accent);
 	--pf-v5-global--primary-color--200: var(--hcp-accent-strong);
 	--pf-v5-global--link--Color: var(--hcp-accent);
 	--pf-v5-global--link--Color--hover: var(--hcp-accent-strong);
 	--pf-v5-global--danger-color--100: var(--hcp-bad);
-	--pf-v5-global--BorderRadius--sm: 6px;
+	--pf-v5-global--BorderRadius--sm: 5px;
 }
 
 :root.pf-v5-theme-dark {
-	--hcp-plane: #0e1012;
-	--hcp-surface: #191919;
-	--hcp-ink: #eceef0;
-	--hcp-line: #2c2f33;
-	--hcp-accent: #7fb0f5;
-	--hcp-accent-strong: #a6c8f8;
+	--hcp-plane: #1e352c;
+	--hcp-surface: #141a17;
+	--hcp-ink: #e8f2ed;
+	--hcp-line: #2b3631;
+	--hcp-accent: #93dfc1;
+	--hcp-accent-strong: #b5ecd5;
 	--hcp-bad: #f07a7b;
-	--hcp-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 10px 28px -12px rgba(0, 0, 0, 0.7);
 	--pf-v5-global--BackgroundColor--100: var(--hcp-surface);
 }
 
@@ -39,15 +37,16 @@ body {
 
 .pf-v5-c-login__main {
 	background: var(--hcp-surface);
-	border: 1px solid var(--hcp-line);
-	border-radius: 12px;
-	box-shadow: var(--hcp-shadow);
+	border: 0;
+	border-radius: 8px;
+	box-shadow: none;
 }
 
 .pf-v5-c-login__main-header h1,
 #kc-page-title {
-	font-weight: 650;
-	letter-spacing: -0.01em;
+	font-family: var(--pf-v5-global--FontFamily--heading);
+	font-weight: 600;
+	letter-spacing: 0;
 }
 
 #kc-header,
@@ -65,13 +64,13 @@ body {
 	--pf-v5-c-button--m-primary--BackgroundColor: var(--hcp-accent);
 	--pf-v5-c-button--m-primary--hover--BackgroundColor: var(--hcp-accent-strong);
 	--pf-v5-c-button--m-primary--focus--BackgroundColor: var(--hcp-accent-strong);
-	border-radius: 8px;
+	border-radius: 5px;
 	font-weight: 600;
 }
 
 :root.pf-v5-theme-dark .pf-v5-c-button.pf-m-primary {
-	--pf-v5-c-button--m-primary--Color: #0e1012;
-	--pf-v5-c-button--m-primary--hover--Color: #0e1012;
+	--pf-v5-c-button--m-primary--Color: #10201a;
+	--pf-v5-c-button--m-primary--hover--Color: #10201a;
 }
 
 .pf-v5-c-form-control {

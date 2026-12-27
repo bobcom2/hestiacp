@@ -118,11 +118,14 @@ if (!$sd_admin && !$sd_user) {
 	header("Cache-Control: no-store");
 	echo '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' .
 		'<meta name="color-scheme" content="light dark"><title>Security</title>' .
-		'<body style="font: 16px/1.5 system-ui, sans-serif; max-width: 34rem; margin: 15vh auto; padding: 0 1.25rem">' .
-		'<h1 style="font-size: 1.25rem">This page is for administrators</h1>' .
+		'<style>:root { color-scheme: light dark; --shell: light-dark(#c9dbd2, #1e352c); --ink: light-dark(#14251e, #e8f2ed) }' .
+		'body { margin: 0; min-height: 100vh; box-sizing: border-box; padding: 15vh 1.5rem 3rem; background: var(--shell); color: var(--ink); font: 1.06rem/1.5 "Segoe UI Variable Text", system-ui, sans-serif }' .
+		'main { max-width: 34rem; margin: 0 auto } h1 { margin: 0 0 .6rem; font: 600 1.9rem/1.15 Bahnschrift, "DIN Alternate", sans-serif-condensed, sans-serif }' .
+		'a { color: inherit; text-underline-offset: 3px } p a { display: inline-block; margin-right: 1.4rem; padding: .7rem 0 }</style>' .
+		'<body><main><h1>This page is for administrators</h1>' .
 		"<p>You are signed in as a user. The security of your own websites is in the panel, under Security.</p>" .
-		'<p><a href="' . $sd_panel . '/list/crowdsec/">Open the panel</a> · <a href="/logout/?token=' .
-		htmlspecialchars((string) ($_SESSION["token"] ?? ""), ENT_QUOTES) . '">Sign out</a></p></body></html>';
+		'<p><a href="' . $sd_panel . '/list/crowdsec/">Open the panel</a><a href="/logout/?token=' .
+		htmlspecialchars((string) ($_SESSION["token"] ?? ""), ENT_QUOTES) . '">Sign out</a></p></main></body></html>';
 	exit();
 }
 // the name it was given (v-change-sys-security-dashboard on DOMAIN NAME)
@@ -169,7 +172,8 @@ header("Referrer-Policy: " . (preg_match("/^KEY='/m", (string) @file_get_content
 			<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5.5c0 4.3-2.9 7.9-7 9.5-4.1-1.600-7-5.200-7-9.500V6l7-3z"/><path d="M9 12l2.200 2.200L15.500 10"/></svg>
 			<span><?= $sd_name ?><small><?= $sd_host ?></small></span>
 		</a>
-		<ul class="nav">
+		<button type="button" class="menu" id="menu" aria-expanded="false" aria-controls="nav"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/></svg><span>Menu</span></button>
+		<ul class="nav" id="nav">
 			<?php foreach ($sd_menu as [$sd_key, $sd_label, $sd_items]):
 				$sd_items = array_filter($sd_items, $sd_shows, ARRAY_FILTER_USE_KEY);
 				if (!$sd_items) continue;
