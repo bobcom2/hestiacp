@@ -26,9 +26,14 @@
 	--act: #17407c;
 	--act-2: #0f2e5c;
 	--on-act: #ffffff;
-	--s-crowdsec: #2a9178;
-	--s-cloudflare: #c8571b;
-	--s-decoys: #2b6cb0;
+	--s-crowdsec: #1b916f;
+	--s-cloudflare: #c35703;
+	--s-ssh: #13518d;
+	--s-web: #bb9703;
+	--s-bait: #98006a;
+	--s-tripwire: #8c58f9;
+	--s-panel: #415b00;
+	--s-mail: #0594d3;
 	--s-bans: #5a6679;
 	--good: #17703f;
 	--good-wash: #dff0e5;
@@ -83,9 +88,14 @@
 	--act: #9cc0f5;
 	--act-2: #bcd5fa;
 	--on-act: #0c1a30;
-	--s-crowdsec: #2c9c80;
-	--s-cloudflare: #dd7433;
-	--s-decoys: #4a90dc;
+	--s-crowdsec: #0c8570;
+	--s-cloudflare: #c4500a;
+	--s-ssh: #2574f1;
+	--s-web: #cb9308;
+	--s-bait: #da4e94;
+	--s-tripwire: #af82f2;
+	--s-panel: #53b45e;
+	--s-mail: #46accb;
 	--s-bans: #8d99ab;
 	--good: #6fce94;
 	--good-wash: #1a3324;
@@ -218,7 +228,7 @@ main > .lede:not(:is(.grid, .part, .block) ~ .lede) + :not(.vi-flags, .mdm-tabs)
 /* a part that stands on its own: the overview's attacks by day */
 .widget { padding: 20px 24px 18px; border-radius: 8px; background: var(--sunk); }
 .widget > header { align-items: center; margin-bottom: 8px; }
-.widget .legend { flex: 1 1 auto; margin-left: 12px; }
+.widget .legend { order: 1; flex: 1 0 100%; margin-top: 4px; }
 .widget .chart .col.on { fill: color-mix(in srgb, var(--ink) 7%, transparent); }
 .widget .chart .gridline { stroke: color-mix(in srgb, var(--line-2) 55%, transparent); }
 
@@ -392,6 +402,9 @@ ol.plain-list { list-style: decimal; }
 .traps li:last-child { border-bottom: 0; }
 .traps .name { font-weight: 600; }
 .traps .name small { margin-left: 6px; color: var(--ink-3); font-size: 0.93rem; font-weight: 400; }
+.traps .name > i { display: inline-block; width: 11px; height: 11px; margin-right: 9px; border-radius: 2px; background: var(--c); }
+.traps .track { grid-column: 1; height: 5px; max-width: 74ch; margin-top: 7px; background: color-mix(in srgb, var(--ink) 8%, transparent); }
+.traps .track i { display: block; height: 100%; background: var(--c); }
 .traps .what { grid-column: 1; color: var(--ink-2); max-width: 74ch; }
 .traps .state, .traps .do { grid-row: 1 / span 2; }
 .traps .state { grid-column: 2; } .traps .do { grid-column: 3; }
@@ -414,9 +427,9 @@ ol.plain-list { list-style: decimal; }
 .map .trail { fill: none; stroke: var(--c); stroke-width: 0.6; opacity: 0.22; }
 .map .shot { fill: none; stroke: var(--c); stroke-width: 1.3; stroke-linecap: round; stroke-dasharray: 0.07 1.2; stroke-dashoffset: 0.07; animation: map-shot 7s linear infinite both; }
 @keyframes map-shot { 0% { stroke-dashoffset: 0.07; } 42%, 100% { stroke-dashoffset: -1; } }
-.map .dot { fill: var(--c); fill-opacity: 0.72; stroke: var(--land); stroke-width: 0.7; }
+.map .dot { fill: var(--c); stroke: var(--land); stroke-width: 0.7; }
 .map .hit { fill: transparent; cursor: default; }
-.map .pt.on .dot { fill-opacity: 1; stroke: var(--mark); stroke-width: 1.2; }
+.map .pt.on .dot { stroke: var(--mark); stroke-width: 1.2; }
 .map .srv { pointer-events: none; }
 .map .srv-glow { fill: var(--mark); fill-opacity: 0.12; }
 .map .srv-dot { fill: var(--mark); stroke: var(--land); stroke-width: 0.8; }
@@ -504,14 +517,14 @@ tr.pick:hover td, tr.pick:focus-visible td { background: var(--accent-wash); }
 .vi-states path { fill: var(--land); stroke: var(--coast); stroke-width: 0.8; vector-effect: non-scaling-stroke; }
 .vi-areas path { fill: var(--coast); fill-opacity: .12; stroke: var(--coast); stroke-opacity: .6; stroke-width: 0.5; vector-effect: non-scaling-stroke; }
 .vi-trail { fill: none; stroke: var(--ink-2); stroke-opacity: .7; }
-.vi-ring-gps { fill: var(--s-decoys); fill-opacity: .16; stroke: var(--s-decoys); stroke-opacity: .7; }
+.vi-ring-gps { fill: var(--accent); fill-opacity: .16; stroke: var(--accent); stroke-opacity: .7; }
 .vi-ring-net { fill: var(--s-crowdsec); fill-opacity: .08; stroke: var(--s-crowdsec); stroke-opacity: .6; stroke-dasharray: 2 2; }
-.vi-dot-gps { fill: var(--s-decoys); stroke: var(--land); }
+.vi-dot-gps { fill: var(--accent); stroke: var(--land); }
 .vi-dot-net { fill: var(--land); stroke: var(--s-crowdsec); }
 .vi-dot-gps.last, .vi-dot-net.last { stroke: var(--mark); }
 .vi-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 8px; font-size: .82rem; color: var(--ink-2); }
 .vi-legend .k { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
-.vi-legend .k.gps { background: var(--s-decoys); }
+.vi-legend .k.gps { background: var(--accent); }
 .vi-legend .k.net { border: 2px solid var(--s-crowdsec); width: 10px; height: 10px; }
 .vi-legend .k.trail { width: 14px; height: 0; border-radius: 0; border-top: 2px dashed var(--ink-3); }
 .vi-notes .pill { margin: 1px 0; }

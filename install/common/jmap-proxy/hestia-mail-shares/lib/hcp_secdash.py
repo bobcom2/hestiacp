@@ -268,7 +268,7 @@ def geo(days=7):
             rows.append({'NAME': name, 'EVENTS': g['EVENTS'], 'ADDRESSES': len(g['ips']),
                          'BANNED': len([i for i in g['ips'] if i in standing]),
                          'CROWDSEC': g['kinds']['crowdsec'], 'CLOUDFLARE': g['kinds']['cloudflare'],
-                         'DECOYS': sum(g['kinds'][k] for k in DECOYS)})
+                         'DECOYS': sum(g['kinds'][k] for k in DECOYS), 'KINDS': _kinds(g['kinds'])})
         rows.sort(key=lambda r: (-r['EVENTS'], r['NAME']))
         return rows
     countries, networks = table(0), table(1)
@@ -542,7 +542,7 @@ def world(days=7):
                        'CITY': g['cities'].most_common(1)[0][0], 'COUNTRY': g['cn'].most_common(1)[0][0],
                        'NETWORK': '', '_ips': g['ips'],
                        'CROWDSEC': g['kinds']['crowdsec'], 'CLOUDFLARE': g['kinds']['cloudflare'],
-                       'DECOYS': sum(g['kinds'][k] for k in DECOYS),
+                       'DECOYS': sum(g['kinds'][k] for k in DECOYS), 'KINDS': _kinds(g['kinds']),
                        'LAST': time.strftime('%Y-%m-%d %H:%M', time.localtime(g['LAST']))})
     points.sort(key=lambda r: (-r['EVENTS'], r['X'], r['Y']))
     # the networks only of the places that are drawn: looking one up is the slow part
@@ -606,7 +606,7 @@ def us(days=7):
                                     'kinds': collections.Counter(), 'nets': collections.Counter(), 'LAST': 0, 'RECENT': 0}
         g['EVENTS'] += 1
         g['ips'][ip] += 1
-        g['kinds'][group_of(e['KIND'])] += 1
+        g['kinds'][e['KIND']] += 1
         g['LAST'] = max(g['LAST'], e['TS'])
         if e['TS'] >= now - 900:
             g['RECENT'] += 1
@@ -627,7 +627,8 @@ def us(days=7):
         ips = g.pop('ips')
         kinds, nets = g.pop('kinds'), g.pop('nets')
         g.update({'ADDRESSES': len(ips), 'BANNED': len([i for i in ips if i in standing]),
-                  'CROWDSEC': kinds['crowdsec'], 'CLOUDFLARE': kinds['cloudflare'], 'DECOYS': kinds['decoys'],
+                  'CROWDSEC': kinds['crowdsec'], 'CLOUDFLARE': kinds['cloudflare'],
+                  'DECOYS': sum(kinds[k] for k in DECOYS), 'KINDS': _kinds(kinds),
                   'NETWORKS': [n for n, _ in nets.most_common(3)],
                   'IPS': [{'IP': i, 'EVENTS': n, 'BANNED': 'yes' if i in standing else 'no', 'NETWORK': place[i][1]}
                           for i, n in ips.most_common(15)],
@@ -649,8 +650,9 @@ def us(days=7):
             'US_EVENTS': len([e for e in es if e['IP'] in us_ips]), 'RECENT': sum(g['RECENT'] for g in out_areas)}
 
 
-def group_of(kind):
-    return 'decoys' if kind in DECOYS else kind
+def _kinds(counts):
+    """How many each source and each trap caught, those that caught nothing left out."""
+    return {k: counts[k] for k, _ in KINDS if counts[k]}
 
 
 # ---- the dashboard on an address of its own (v-change-sys-security-dashboard) ----

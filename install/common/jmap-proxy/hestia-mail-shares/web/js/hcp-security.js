@@ -16,14 +16,26 @@
 	const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 	const num = (n) => Number(n || 0).toLocaleString("en");
 	const plural = (n, one, many) => `${num(n)} ${Number(n) === 1 ? one : many}`;
+	/* what catches attacks, each in a color of its own wherever it shows: CrowdSec, Cloudflare and every trap (the traps' names as the server gives them) */
 	const SERIES = [
 		["crowdsec", "CrowdSec alerts", "--s-crowdsec"],
 		["cloudflare", "Stopped at Cloudflare", "--s-cloudflare"],
-		["decoys", "Caught by the traps", "--s-decoys"],
+		["ssh-decoy", "Decoy SSH", "--s-ssh"],
+		["web-decoy", "Decoy web path", "--s-web"],
+		["bait", "Bait login used", "--s-bait"],
+		["tripwire", "Tripwire port", "--s-tripwire"],
+		["panel-decoy", "Decoy panel login", "--s-panel"],
+		["mail-trap", "Mail trap", "--s-mail"],
 	];
-	const DECOYS = ["ssh-decoy", "web-decoy", "bait", "tripwire", "panel-decoy", "mail-trap"];
-	const group = (kind) => (DECOYS.includes(kind) ? "decoys" : kind);
-	const colour = (kind) => `var(${(SERIES.find((s) => s[0] === group(kind)) || [0, 0, "--accent"])[2]})`;
+	const DECOYS = SERIES.slice(2).map((s) => s[0]);
+	const colour = (kind) => `var(${(SERIES.find((s) => s[0] === kind) || [0, 0, "--accent"])[2]})`;
+	/* the same color for a list that has only the name; what no trap did stays gray */
+	const nameColour = (name) => (SERIES.find((s) => s[1] === name) || (/^CrowdSec/.test(name) ? SERIES[0] : [0, 0, "--s-bans"]))[2];
+	/* how many of a place's attacks one of them caught, and what caught anything at all in ROWS: [series, count] */
+	const by = (p, s) => (p.KINDS ? p.KINDS[s[0]] : p[s[0].toUpperCase()]) || 0;
+	const caughtBy = (rows) => SERIES.map((s) => [s, rows.reduce((a, p) => a + by(p, s), 0)]).filter((r) => r[1]);
+	const keyOf = (rows) => caughtBy(rows).map(([s, n]) => `<span><i style="--c:var(${s[2]})"></i>${s[1]} <b>${num(n)}</b></span>`).join("");
+	const tipOf = (p) => caughtBy([p]).map(([s, n]) => `<span><i style="--c:var(${s[2]})"></i>${s[1]}<em>${num(n)}</em></span>`).join("");
 	const ICON = {
 		ban: '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.500"/><path d="M4.200 4.200l7.600 7.600"/></svg>',
 		ok: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.500 8.500l3 3 6-7"/></svg>',
@@ -899,6 +911,7 @@
 		const p = Math.pow(10, Math.floor(Math.log10(max)));
 		return [1, 1.2, 1.6, 2, 2.4, 3, 4, 5, 6, 8, 10].map((m) => m * p).find((v) => v >= max);
 	};
+	let clips = 0;
 	/* Stacked columns: series = [[name, cssVar, values]], one axis, 2px gaps, rounded top end. */
 	function columns(el, labels, series, hourly, height = 230) {
 		const W = Math.max(300, el.clientWidth), H = height, L = 44, B = 24, n = labels.length, figures = (W - L) / n >= 44, T = figures ? 26 : 10;
@@ -914,17 +927,18 @@
 		labels.forEach((label, i) => {
 			const x = L + band * i + (band - bw) / 2;
 			svg += `<rect class="col" data-i="${i}" x="${L + band * i}" y="${T}" width="${band}" height="${H - T - B}"/>`;
-			let base = 0;
+			let base = 0, parts = "";
 			const live = series.filter((s) => s[2][i] > 0);
 			live.forEach((s, k) => {
-				const v = s[2][i], y1 = y(base + v), h = Math.max(1, y(base) - y1 - (k < live.length - 1 ? 2 : 0));
-				const r = k === live.length - 1 ? Math.min(4, bw / 2, h) : 0;
-				const yy = y(base) - h;
-				svg += r
-					? `<path pointer-events="none" fill="var(${s[1]})" d="M${x} ${yy + h}V${yy + r}q0 ${-r} ${r} ${-r}h${bw - 2 * r}q${r} 0 ${r} ${r}V${yy + h}z"/>`
-					: `<rect pointer-events="none" fill="var(${s[1]})" x="${x}" y="${yy}" width="${bw}" height="${h}"/>`;
+				const v = s[2][i], full = y(base) - y(base + v), next = k < live.length - 1 ? y(0) - y(live[k + 1][2][i]) : 0, h = Math.max(1.5, full - (full > 5 && next > 3 ? 2 : 0));
+				parts += `<rect fill="var(${s[1]})" x="${x}" y="${y(base) - h}" width="${bw}" height="${h}"/>`;
 				base += v;
 			});
+			/* the rounded end belongs to the whole column: its top piece can be thinner than the curve */
+			if (parts) {
+				const foot = y(0), head = Math.min(y(totals[i]), foot - 1.5), r = Math.min(4, bw / 2, foot - head), id = `col${++clips}`;
+				svg += `<clipPath id="${id}"><path d="M${x} ${foot}V${head + r}q0 ${-r} ${r} ${-r}h${bw - 2 * r}q${r} 0 ${r} ${r}V${foot}z"/></clipPath><g pointer-events="none" clip-path="url(#${id})">${parts}</g>`;
+			}
 			if (figures) svg += `<text class="n" x="${L + band * i + band / 2}" y="${y(totals[i]) - 8}" text-anchor="middle">${num(totals[i])}</text>`;
 			if (i % every === 0) svg += `<text x="${L + band * i + band / 2}" y="${H - 6}" text-anchor="middle">${esc(short(label, hourly))}</text>`;
 		});
@@ -939,7 +953,7 @@
 				cols[i].classList.add("on");
 				lit = i;
 			}
-			showTip(`<b>${esc(long(labels[i], hourly))}</b>` + series.map((s) => `<span><i style="--c:var(${s[1]})"></i>${esc(s[0])}<em>${num(s[2][i])}</em></span>`).join("")
+			showTip(`<b>${esc(long(labels[i], hourly))}</b>` + series.filter((s) => s[2][i] || series.length === 1).map((s) => `<span><i style="--c:var(${s[1]})"></i>${esc(s[0])}<em>${num(s[2][i])}</em></span>`).join("")
 				+ (series.length > 1 ? `<span>Total<em>${num(totals[i])}</em></span>` : ""), e.clientX, e.clientY);
 		};
 		el.onpointermove = at;
@@ -948,13 +962,13 @@
 	const legend = (series) => `<div class="legend">${series.map((s) => `<span><i style="--c:var(${s[1]})"></i>${esc(s[0])} <b>${num(s[2].reduce((a, b) => a + b, 0))}</b></span>`).join("")}</div>`;
 	const numbers = (labels, series, hourly) => `<details class="numbers"><summary>Show the numbers</summary><div class="scroll"><table><thead><tr><th>${hourly ? "Hour" : "Day"}</th>${series.map((s) => `<th class="num">${esc(s[0])}</th>`).join("")}</tr></thead><tbody>${labels.map((l, i) => `<tr><td>${esc(long(l, hourly))}</td>${series.map((s) => `<td class="num">${num(s[2][i])}</td>`).join("")}</tr>`).join("")}</tbody></table></div></details>`;
 	function grouped(t) {
-		const sum = (keys) => t.LABELS.map((_, i) => keys.reduce((a, k) => a + ((t.SERIES[k] || [])[i] || 0), 0));
-		return [["CrowdSec alerts", "--s-crowdsec", sum(["crowdsec"])], ["Stopped at Cloudflare", "--s-cloudflare", sum(["cloudflare"])], ["Caught by the traps", "--s-decoys", sum(DECOYS)]];
+		const all = SERIES.map((s) => [s[1], s[2], t.SERIES[s[0]] || t.LABELS.map(() => 0)]), live = all.filter((s) => s[2].some(Boolean));
+		return live.length ? live : all;
 	}
 	const rank = (rows, cssVar, empty) => {
 		if (!rows.length) return `<p class="empty">${empty}</p>`;
 		const max = Math.max(...rows.map((r) => r[1]));
-		return `<ol class="rank">${rows.map((r) => `<li><span class="name" title="${esc(r[0])}">${r[2] || esc(r[0])}</span><span class="n">${num(r[1])}</span><span class="track"><i style="width:${(r[1] / max) * 100}%;${cssVar ? `--c:var(${cssVar})` : ""}"></i></span></li>`).join("")}</ol>`;
+		return `<ol class="rank">${rows.map((r) => `<li><span class="name" title="${esc(r[0])}">${r[2] || esc(r[0])}</span><span class="n">${num(r[1])}</span><span class="track"><i style="width:${(r[1] / max) * 100}%;${r[3] || cssVar ? `--c:var(${r[3] || cssVar})` : ""}"></i></span></li>`).join("")}</ol>`;
 	};
 	/* a row of KIND "device" is what happened to an enrolled device: it has no address, and
 	   links to the device's page */
@@ -997,7 +1011,8 @@
 	/* ---- the threat map ---- */
 	let landShape = null, mapSeen = null;
 	const land = () => (landShape = landShape || get("land").catch((e) => { landShape = null; throw e; }));
-	const lead = (p) => (p.DECOYS >= p.CROWDSEC && p.DECOYS >= p.CLOUDFLARE && p.DECOYS ? "decoys" : p.CLOUDFLARE > p.CROWDSEC ? "cloudflare" : "crowdsec");
+	/* what caught most of a place's attacks: the place's color */
+	const lead = (p) => SERIES.reduce((a, s) => (by(p, s) && by(p, s) >= by(p, a) ? s : a))[2];
 	const placeName = (p) => [p.CITY, p.COUNTRY && p.COUNTRY !== "unknown" ? country(p.COUNTRY) : ""].filter(Boolean).join(", ");
 	/* Every place attacks came from, an arc from the busiest ones to this server. */
 	function worldMap(el, m, shape) {
@@ -1008,7 +1023,7 @@
 			const d = Math.hypot(s.X - p.X, s.Y - p.Y);
 			return d > 4 ? `M${p.X} ${p.Y}Q${((p.X + s.X) / 2).toFixed(1)} ${((p.Y + s.Y) / 2 - d * 0.32).toFixed(1)} ${s.X} ${s.Y}` : "";
 		};
-		const css = (k) => `var(${SERIES.find((x) => x[0] === k)[2]})`;
+		const css = (k) => `var(${k})`;
 		let svg = `<svg viewBox="0 0 ${shape.W} ${shape.H}" role="img" aria-label="${esc(`World map: attacks in ${period()} from ${plural(m.PLACES, "place", "places")} in ${plural(m.COUNTRIES, "country", "countries")}`)}"><defs><pattern id="map-grid" width="25" height="25" patternUnits="userSpaceOnUse"><path class="gridline" d="M25 0H0V25"/></pattern></defs><rect width="100%" height="100%" fill="url(#map-grid)"/><path class="land" d="${shape.LAND}"/>`;
 		svg += `<g aria-hidden="true">` + pts.slice(0, 80).map((p) => { const d = arc(p); return d ? `<path class="trail" style="--c:${css(p.k)}" d="${d}"/>` : ""; }).join("");
 		svg += pts.slice(0, 24).map((p, n) => { const d = arc(p); return d ? `<path class="shot" pathLength="1" style="--c:${css(p.k)};animation-delay:${(n * 0.37) % 4.8}s" d="${d}"/>` : ""; }).join("") + `</g>`;
@@ -1042,7 +1057,7 @@
 			lit = hit.i;
 			litTip = `<b>${esc(placeName(p) || "Unknown place")}</b>`
 				+ `<span>${plural(p.EVENTS, "attack", "attacks")} from ${plural(p.ADDRESSES, "address", "addresses")}${p.BANNED ? `, ${num(p.BANNED)} banned now` : ""}</span>`
-				+ SERIES.filter((x) => p[x[0].toUpperCase()]).map((x) => `<span><i style="--c:var(${x[2]})"></i>${x[1]}<em>${num(p[x[0].toUpperCase()])}</em></span>`).join("")
+				+ tipOf(p)
 				+ (p.NETWORK ? `<span>${esc(p.NETWORK.slice(0, 44))}</span>` : "") + `<span>last ${esc(p.LAST.slice(5))}</span>`;
 			showTip(litTip, e.clientX, e.clientY);
 			return true;
@@ -1080,14 +1095,14 @@
 			el.innerHTML = `<p class="empty"><b>Nothing to place.</b>${m.EVENTS ? "None of the addresses in this period has a known place." : `Nothing was recorded in ${period()}.`}</p>`;
 			return;
 		}
-		const sum = (k) => m.POINTS.reduce((a, p) => a + p[k], 0);
-		$("#map-key").innerHTML = SERIES.map((x) => `<span><i style="--c:var(${x[2]})"></i>${x[1]} <b>${num(sum(x[0].toUpperCase()))}</b></span>`).join("")
+		const kinds = caughtBy(m.POINTS).map((r) => r[0]);
+		$("#map-key").innerHTML = keyOf(m.POINTS)
 			+ (m.SERVER && m.SERVER.CITY ? `<span><i class="srv-key"></i>This server, ${esc(m.SERVER.CITY)}</span>` : m.SERVER && "X" in m.SERVER ? `<span><i class="srv-key"></i>This server</span>` : "");
 		worldMap(el, m, shape);
 		const rest = m.EVENTS - m.LOCATED, hidden = m.PLACES - m.POINTS.length;
 		el.parentNode.querySelectorAll(".map-note, details.numbers").forEach((n) => n.remove());
 		el.insertAdjacentHTML("afterend", `<p class="note map-note">A dot is a place, sized by its attacks and coloured by what caught most of them; lines run from the busiest places to this server. A place is where an address is registered (GeoLite2), not who is behind it.${rest > 0 ? ` ${plural(rest, "attack", "attacks")} had no known place.` : ""}${hidden > 0 ? ` The ${num(hidden)} quietest places are not drawn.` : ""}</p>`
-			+ `<details class="numbers"><summary>Show the ${plural(m.POINTS.length, "place", "places")}</summary><div class="scroll map-table"><table><thead><tr><th>Place</th><th class="num">Attacks</th><th class="num">Addresses</th><th class="num">Banned now</th>${SERIES.map((x) => `<th class="num">${x[1]}</th>`).join("")}<th>Network</th><th>Last seen</th></tr></thead><tbody>${m.POINTS.map((p) => `<tr><td>${esc(placeName(p) || "Unknown place")}</td><td class="num">${num(p.EVENTS)}</td><td class="num">${num(p.ADDRESSES)}</td><td class="num">${num(p.BANNED)}</td>${SERIES.map((x) => `<td class="num">${num(p[x[0].toUpperCase()])}</td>`).join("")}<td>${esc(p.NETWORK)}</td><td class="when">${esc(p.LAST)}</td></tr>`).join("")}</tbody></table></div></details>`);
+			+ `<details class="numbers"><summary>Show the ${plural(m.POINTS.length, "place", "places")}</summary><div class="scroll map-table"><table><thead><tr><th>Place</th><th class="num">Attacks</th><th class="num">Addresses</th><th class="num">Banned now</th>${kinds.map((s) => `<th class="num">${s[1]}</th>`).join("")}<th>Network</th><th>Last seen</th></tr></thead><tbody>${m.POINTS.map((p) => `<tr><td>${esc(placeName(p) || "Unknown place")}</td><td class="num">${num(p.EVENTS)}</td><td class="num">${num(p.ADDRESSES)}</td><td class="num">${num(p.BANNED)}</td>${kinds.map((s) => `<td class="num">${num(by(p, s))}</td>`).join("")}<td>${esc(p.NETWORK)}</td><td class="when">${esc(p.LAST)}</td></tr>`).join("")}</tbody></table></div></details>`);
 	}
 
 	/* ---- the parts the panel's Security tab also shows ---- */
@@ -1271,7 +1286,7 @@
 		svg.ondblclick = (e) => { const p = pt(e); zoomAt(p.x, p.y, 2.2); };
 		const areaTip = (a, shp) => `<b>${esc(shp.NAME)}</b><span>${esc(shp.KIND)} area, CBSA ${esc(shp.CODE)}</span>`
 			+ (opts.tip ? opts.tip(a) : a ? `<span>${plural(a.EVENTS, "attack", "attacks")} from ${plural(a.ADDRESSES, "address", "addresses")}${a.BANNED ? `, ${num(a.BANNED)} banned now` : ""}</span>`
-				+ SERIES.filter((x) => a[x[0].toUpperCase()]).map((x) => `<span><i style="--c:var(${x[2]})"></i>${x[1]}<em>${num(a[x[0].toUpperCase()])}</em></span>`).join("")
+				+ tipOf(a)
 				+ (a.NETWORKS.length ? `<span>${esc(a.NETWORKS.join(", ").slice(0, 60))}</span>` : "") + `<span>last ${ago(a.AGO)}</span>` : `<span>nothing in ${period()}</span>`);
 		svg.addEventListener("pointermove", (e) => {
 			if (down.size || e.pointerType !== "mouse") return;
@@ -1314,7 +1329,7 @@
 			const s = u.SERVER && typeof u.SERVER.X === "number" ? u.SERVER : null;
 			const top = u.AREAS.slice(0, 30).map((a) => ({ a, shp: byCode[a.CODE] })).filter((x) => x.shp);
 			const arc = (p) => { const d = Math.hypot(s.X - p.X, s.Y - p.Y); return d > 3 ? `M${p.X} ${p.Y}Q${((p.X + s.X) / 2).toFixed(1)} ${((p.Y + s.Y) / 2 - d * 0.28).toFixed(1)} ${s.X} ${s.Y}` : ""; };
-			const css = (a) => `var(${SERIES.find((x) => x[0] === lead(a))[2]})`;
+			const css = (a) => `var(${lead(a)})`;
 			el.querySelector(".us-arcs").innerHTML = s ? top.map((x, n) => { const d = arc(x.shp); return d ? `<path class="trail" style="--c:${css(x.a)}" d="${d}"/>${n < 14 || x.a.RECENT ? `<path class="shot" pathLength="1" style="--c:${css(x.a)};animation-delay:${(n * 0.41) % 4.8}s;${x.a.RECENT ? "animation-duration:2.4s" : ""}" d="${d}"/>` : ""}` : ""; }).join("") : "";
 			el.querySelector(".us-pulse").innerHTML = u.AREAS.filter((a) => a.AGO < 3600 && byCode[a.CODE]).map((a) => `<circle class="ping${a.AGO < 900 ? " hot" : ""}" cx="${byCode[a.CODE].X}" cy="${byCode[a.CODE].Y}" r="3"/>`).join("");
 			el.querySelector(".us-srv").innerHTML = s ? `<g transform="translate(${s.X} ${s.Y})"><circle class="srv-glow" r="11"/><circle class="srv-ring" r="4.6"/><circle class="srv-dot" r="2.4"/></g>` : "";
@@ -1365,7 +1380,7 @@
 				if (shown !== code) requestAnimationFrame(() => $("#us-pick-wrap").scrollIntoView({ block: "nearest", behavior: "smooth" }));
 				shown = code;
 			box.innerHTML = `<div class="us-area">${a ? `<dl class="facts"><div><dt>Attacks</dt><dd>${num(a.EVENTS)}</dd></div><div><dt>Addresses</dt><dd>${num(a.ADDRESSES)}</dd></div><div><dt>Banned now</dt><dd>${num(a.BANNED)}</dd></div><div><dt>Last</dt><dd>${ago(a.AGO)}</dd></div></dl>
-				<div class="legend">${SERIES.filter((x) => a[x[0].toUpperCase()]).map((x) => `<span><i style="--c:var(${x[2]})"></i>${x[1]} <b>${num(a[x[0].toUpperCase()])}</b></span>`).join("")}</div>
+				<div class="legend">${keyOf([a])}</div>
 				<table><thead><tr><th>Address</th><th class="num">Attacks</th><th></th></tr></thead><tbody>${a.IPS.map((r) => `<tr><td>${ipLink(r.IP)}<span class="sub">${esc((r.NETWORK || "").slice(0, 40))}</span></td><td class="num">${num(r.EVENTS)}</td><td>${r.BANNED === "yes" ? pill("off", "ban", "Banned") : ""}</td></tr>`).join("")}</tbody></table>
 				${a.ADDRESSES > a.IPS.length ? `<p class="muted" style="margin:8px 0">and ${plural(a.ADDRESSES - a.IPS.length, "more address", "more addresses")}</p>` : ""}`
 				: `<p class="empty"><b>Nothing here.</b>No attack came from this area in ${period()}.</p>`}
@@ -1379,8 +1394,7 @@
 			$("#us-lede").innerHTML = u.EVENTS
 				? `In ${period()}, <b>${plural(u.EVENTS, "attack", "attacks")}</b> came from <b>${plural(u.AREAS.length, "metro or micro area", "metro and micro areas")}</b> (${num(u.US_PLACED)} of ${plural(u.US_ADDRESSES, "US address", "US addresses")} placed)${u.RECENT ? `, <b>${num(u.RECENT)}</b> in the last 15 minutes` : ""}. A place is where an address is registered, often a data centre.`
 				: `No attack from a US metro area in ${period()}.`;
-			const sum = (k) => u.AREAS.reduce((s, a) => s + a[k], 0);
-			$("#us-key").innerHTML = `<span><i class="heat-key"></i>Fewer to more attacks</span>` + SERIES.map((x) => `<span><i style="--c:var(${x[2]})"></i>${x[1]} <b>${num(sum(x[0].toUpperCase()))}</b></span>`).join("")
+			$("#us-key").innerHTML = `<span><i class="heat-key"></i>Fewer to more attacks</span>` + keyOf(u.AREAS)
 				+ `<span><i class="metro-key"></i>Metro area</span><span><i class="micro-key"></i>Micro area</span>` + (u.SERVER && u.SERVER.CITY ? `<span><i class="srv-key"></i>This server, ${esc(u.SERVER.CITY)}</span>` : "");
 			$("#us-live").title = "Updated " + new Date().toLocaleTimeString("en");
 		};
@@ -1524,7 +1538,7 @@
 					const b = byCode[a.CODE] && byCode[a.CODE].BOX;
 					if (!b) return;
 					arcs.push(new G.Polyline({ path: [{ lat: (b[1] + b[3]) / 2, lng: (b[0] + b[2]) / 2 }, { lat: s.LAT, lng: s.LON }], geodesic: true, clickable: false,
-						strokeColor: cssColour(SERIES.find((x) => x[0] === lead(a))[2]), strokeOpacity: 0.45, strokeWeight: 1.2, map: showArcs ? map : null }));
+						strokeColor: cssColour(lead(a)), strokeOpacity: 0.45, strokeWeight: 1.2, map: showArcs ? map : null }));
 				});
 				if (!srv) srv = new G.Marker({ map, position: { lat: s.LAT, lng: s.LON }, title: `This server${s.CITY ? ", " + s.CITY : ""}`, clickable: false,
 					icon: { path: G.SymbolPath.CIRCLE, scale: 6, fillColor: mark, fillOpacity: 1, strokeColor: cssColour("--surface"), strokeWeight: 2 } });
@@ -1760,7 +1774,7 @@
 			$("#lede").innerHTML = o.NOW.EVENTS
 				? `In ${period()}, <b>${plural(o.NOW.EVENTS, "attack", "attacks")}</b> ${o.NOW.EVENTS === 1 ? "was" : "were"} recorded from <b>${plural(o.NOW.ADDRESSES, "address", "addresses")}</b>${change(o.NOW.EVENTS, o.BEFORE.EVENTS)}. <b>${plural(o.BANS, "ban stands", "bans stand")}</b> right now, and ${on} of ${o.SWITCHES.length} traps are on.`
 				: `Nothing was recorded in ${period()}. <b>${plural(o.BANS, "ban stands", "bans stand")}</b> right now, and ${on} of ${o.SWITCHES.length} traps are on.`;
-			const reasons = Object.entries(o.BAN_REASONS);
+			const reasons = Object.entries(o.BAN_REASONS).map(([k, v]) => [k, v, "", nameColour(k)]);
 			$("#activity").outerHTML = `<section class="block widget" id="activity"><header><h2>Attacks each ${hourly ? "hour" : "day"}</h2>${legend(series)}<a class="end" href="#time">More over time</a></header><div class="chart" id="c-activity"></div>${numbers(t.LABELS, series, hourly)}</section>
 				<div class="grid">${mapBlock(true)}</div>
 				<div class="grid two">
@@ -1793,7 +1807,7 @@
 			heat += `</div><div class="heatkey">fewer ${[0, 1, 2, 3, 4, 5, 6].map((s) => `<i style="background:var(--heat-${s})"></i>`).join("")} more, busiest hour: ${num(peak)}</div>`;
 			/* the colours as figures, for whoever cannot hover or tell the shades apart */
 			const heatNumbers = `<details class="numbers"><summary>Show the numbers</summary><div class="scroll"><table><thead><tr><th scope="col">Day</th>${[...Array(24)].map((_, h) => `<th class="num" scope="col">${h}:00</th>`).join("")}</tr></thead><tbody>${t.WEEK.map((row, d) => `<tr><th scope="row">${fullDays[d]}</th>${row.map((v) => `<td class="num">${num(v)}</td>`).join("")}</tr>`).join("")}</tbody></table></div></details>`;
-			const traps = Object.entries(t.SERIES).filter(([k]) => DECOYS.includes(k)).map(([k, v]) => [t.KINDS[k], v.reduce((a, b) => a + b, 0)]).filter((r) => r[1]).sort((a, b) => b[1] - a[1]);
+			const traps = Object.entries(t.SERIES).filter(([k]) => DECOYS.includes(k)).map(([k, v]) => [t.KINDS[k], v.reduce((a, b) => a + b, 0), "", nameColour(t.KINDS[k])]).filter((r) => r[1]).sort((a, b) => b[1] - a[1]);
 			const services = Object.entries(t.SERVICES).map(([k, v]) => [{ ssh: "SSH logins", http: "Websites", mail: "Mail", bind9: "DNS" }[k] || k, v]);
 			main.innerHTML = `
 				<div class="grid">${block(`<h2>Attacks</h2><p>${hourly ? "per hour" : "per day"}, ${period()}</p>`, `<div class="chart" id="c-a"></div>${numbers(t.LABELS, series, hourly)}`, legend(series))}</div>
@@ -1802,7 +1816,7 @@
 					${block(`<h2>When in the week</h2><p>server time</p>`, `<div class="body" id="heat">${heat}</div>${heatNumbers}`)}
 					<div class="grid" style="margin-top:0;align-content:start">
 						${block(`<h2>What CrowdSec caught</h2><p>alerts by service</p>`, `<div class="body flush">${rank(services, "--s-crowdsec", "<b>No alerts.</b>CrowdSec raised none in this period.")}</div>`)}
-						${block(`<h2>What the traps caught</h2>`, `<div class="body flush">${rank(traps, "--s-decoys", `<b>Nothing yet.</b>The traps caught nothing in ${period()}. Their switches are under <a href="#traps">Traps</a>.`)}</div>`)}
+						${block(`<h2>What the traps caught</h2>`, `<div class="body flush">${rank(traps, "", `<b>Nothing yet.</b>The traps caught nothing in ${period()}. Their switches are under <a href="#traps">Traps</a>.`)}</div>`)}
 					</div>
 				</div>`;
 			redraw = () => { columns($("#c-a"), t.LABELS, series, hourly); columns($("#c-b"), t.LABELS, bans, hourly, 150); };
@@ -1821,12 +1835,11 @@
 				return;
 			}
 			const table = (rows, first, name) => `<div class="scroll"><table><thead><tr><th>${first}</th><th class="num">Attacks</th><th class="num">Addresses</th><th class="num">Banned now</th><th>Caught by</th></tr></thead><tbody>${rows.map((r) => {
-				const max = r.CROWDSEC + r.CLOUDFLARE + r.DECOYS || 1;
-				const part = (v, k) => (v ? `<i style="--c:var(${k});width:${(v / max) * 100}%"></i>` : "");
+				const caught = caughtBy([r]), said = caught.map(([s, n]) => `${s[1]} ${num(n)}`).join(", ");
 				return `<tr><td>${name(r.NAME)}</td><td class="num">${num(r.EVENTS)}</td><td class="num">${num(r.ADDRESSES)}</td><td class="num">${num(r.BANNED)}</td>
-					<td><span class="split" aria-hidden="true" data-tip="CrowdSec ${num(r.CROWDSEC)}, Cloudflare ${num(r.CLOUDFLARE)}, traps ${num(r.DECOYS)}">${part(r.CROWDSEC, "--s-crowdsec")}${part(r.CLOUDFLARE, "--s-cloudflare")}${part(r.DECOYS, "--s-decoys")}</span><span class="sr">CrowdSec ${num(r.CROWDSEC)}, Cloudflare ${num(r.CLOUDFLARE)}, traps ${num(r.DECOYS)}</span></td></tr>`;
+					<td><span class="split" aria-hidden="true" data-tip="${said}">${caught.map(([s, n]) => `<i style="--c:var(${s[2]});width:${(n / (r.EVENTS || 1)) * 100}%"></i>`).join("")}</span><span class="sr">${said}</span></td></tr>`;
 			}).join("")}</tbody></table></div>`;
-			const key = `<div class="legend" style="padding-bottom:8px">${SERIES.map((s) => `<span><i style="--c:var(${s[2]})"></i>${s[1]}</span>`).join("")}</div>`;
+			const key = `<div class="legend" style="padding-bottom:8px">${caughtBy(g.COUNTRIES).map(([s]) => `<span><i style="--c:var(${s[2]})"></i>${s[1]}</span>`).join("")}</div>`;
 			main.innerHTML = `<p class="lede">In ${period()}, attacks came from <b>${plural(g.ADDRESSES, "address", "addresses")}</b> in <b>${plural(g.COUNTRY_COUNT, "country", "countries")}</b> and <b>${plural(g.NETWORK_COUNT, "network", "networks")}</b>. A country says where an address is registered, not who is behind it.</p>
 				<div class="grid">${mapBlock(false)}</div>
 				<div class="grid half" id="geo">
@@ -1918,7 +1931,7 @@
 					["recorded", "Everything recorded" + count(a.EVENTS), `<div class="grid">${block(`<h2>Everything recorded</h2><p>${a.EVENTS > a.LIST.length ? `the newest ${a.LIST.length} of ${num(a.EVENTS)}` : "newest first"}</p>`, a.EVENTS ? `<div class="body flush">${feed(a.LIST, false)}</div>` : `<p class="empty"><b>Nothing on record.</b>This address never set off CrowdSec, Cloudflare's firewall or a trap in the 400 days the history keeps.</p>`)}</div>`],
 					["where", "Where it is", whereBlock(a.GEO)],
 					["did", "What it did", a.EVENTS ? `<div class="grid half">
-					${block(`<h2>Caught by</h2>`, `<div class="body flush">${rank(Object.entries(a.KINDS), "--s-bans", "")}</div>`)}
+					${block(`<h2>Caught by</h2>`, `<div class="body flush">${rank(Object.entries(a.KINDS).map(([k, v]) => [k, v, "", nameColour(k)]), "", "")}</div>`)}
 					${block(`<h2>Websites it went for</h2>`, `<div class="body flush">${rank(Object.entries(a.SITES).map(([k, v]) => [k, v, `<a href="#sites/${encodeURIComponent(k)}">${esc(k)}</a>`]), "--s-bans", "<b>None.</b>What it did was not aimed at a website: SSH, mail or a port.")}</div>`)}
 				</div>` : ""],
 					["bans", "Bans" + count(a.BANS.length), a.BANS.length ? `<div class="grid">${block(`<h2>Bans the traps made</h2>`, `<div class="body flush"><table><thead><tr><th>When</th><th>Why</th><th>Now</th></tr></thead><tbody>${a.BANS.map((b) => `<tr><td class="when">${esc(b.TIME)}</td><td>${esc(b.REASON)}</td><td>${esc(b.STATE)}</td></tr>`).join("")}</tbody></table></div>`)}</div>` : ""],
@@ -2078,7 +2091,7 @@
 				${list.length ? `<div class="grid two">
 					${block(`<h2>Every ban</h2><p id="ban-count">${plural(list.length, "ban", "bans")}</p>`, `<div class="body"><form class="field" id="ban-find" role="search"><label class="sr" for="ban-filter">Filter the bans</label><input id="ban-filter" placeholder="Filter by address, reason, country or network" autocomplete="off" spellcheck="false"></form></div>
 						<div class="body flush"><div class="scroll"><table><thead><tr><th>Address</th><th>Why</th><th>Runs out</th><th></th></tr></thead><tbody id="ban-rows">${list.map((d) => `<tr data-find="${esc([d.IP, reason(d.REASON), d.REASON, country(d.COUNTRY), d.AS].join(" ").toLowerCase())}"><td>${ipLink(d.IP)}<span class="sub">${esc([country(d.COUNTRY), d.AS].filter(Boolean).join(", ").slice(0, 46))}</span></td><td>${esc(reason(d.REASON))}<span class="sub">${d.ORIGIN === "crowdsec" ? "CrowdSec" : "added"}</span></td><td class="when">${esc(left(d))}</td><td><button class="btn" data-lift="${esc(d.IP)}">Lift</button></td></tr>`).join("")}</tbody></table></div></div>`)}
-					${block(`<h2>By reason</h2>`, `<div class="body flush">${rank(Object.entries(why).sort((a, b) => b[1] - a[1]), "--s-bans", "")}</div>`)}
+					${block(`<h2>By reason</h2>`, `<div class="body flush">${rank(Object.entries(why).sort((a, b) => b[1] - a[1]).map(([k, v]) => [k, v, "", nameColour(k)]), "", "")}</div>`)}
 				</div>` : `<p class="empty"><b>No bans stand.</b>CrowdSec bans an address when it catches one; nothing is caught at the moment.</p>`}
 				${listBlock}`;
 			if (!list.length) return;
@@ -4129,11 +4142,12 @@ ${andro.ENTERPRISE ? `<label for="md-how">How</label><select id="md-how"><option
 				panel: "A login page that looks like the panel's on the port attackers expect it on. It logs nobody in and records what is typed.",
 				mail: "Login attempts for mailboxes nobody would have, and mail for addresses nobody was ever given.",
 			};
+			const catches = (k) => (caught[k] ? (t.SERIES[caught[k]] || []).reduce((a, b) => a + b, 0) : null), most = Math.max(1, ...Object.keys(caught).map(catches));
 			main.innerHTML = `<p class="lede">Each trap bans for good and never touches an address of your own. Turning one off stops it catching; the bans it made stay.</p>
 				<div class="grid">${block(`<h2>Switches</h2><p>caught in ${period()}</p>`, `<ul class="traps" id="traps">${o.SWITCHES.map((s) => {
-					const n = caught[s.KEY] ? (t.SERIES[caught[s.KEY]] || []).reduce((a, b) => a + b, 0) : null;
-					return `<li><span class="name">${esc(s.NAME)} <small>${esc(s.NOTE)}${n === null ? "" : ", " + plural(n, "catch", "catches")}</small></span>
-						<span class="what">${what[s.KEY]}</span>
+					const n = catches(s.KEY);
+					return `<li${n === null ? "" : ` style="--c:${colour(caught[s.KEY])}"`}><span class="name">${n === null ? "" : "<i></i>"}${esc(s.NAME)} <small>${esc(s.NOTE)}${n === null ? "" : ", " + plural(n, "catch", "catches")}</small></span>
+						<span class="what">${what[s.KEY]}</span>${n === null ? "" : `<span class="track" aria-hidden="true"><i style="width:${(n / most) * 100}%"></i></span>`}
 						<span class="do">${onOff(s.ON === "yes", s.NAME, `data-key="${s.KEY}" data-to="${s.ON === "yes" ? "off" : "on"}"`)}</span></li>`;
 				}).join("")}</ul>`)}</div>`;
 			$("#traps").onclick = async (e) => {
