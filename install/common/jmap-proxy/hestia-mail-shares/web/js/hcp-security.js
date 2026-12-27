@@ -28,6 +28,8 @@
 		["mail-trap", "Mail trap", "--s-mail"],
 	];
 	const DECOYS = SERIES.slice(2).map((s) => s[0]);
+	/* the traps' switches, by what each one catches */
+	const TRAP_OF = { ssh: "ssh-decoy", web: "web-decoy", bait: "bait", tripwire: "tripwire", panel: "panel-decoy", mail: "mail-trap" };
 	const colour = (kind) => `var(${(SERIES.find((s) => s[0] === kind) || [0, 0, "--accent"])[2]})`;
 	/* the same color for a list that has only the name; what no trap did stays gray */
 	const nameColour = (name) => (SERIES.find((s) => s[1] === name) || (/^CrowdSec/.test(name) ? SERIES[0] : [0, 0, "--s-bans"]))[2];
@@ -1781,7 +1783,7 @@
 					${latestBlock(o.FEED)}
 					<div class="grid" style="margin-top:0;align-content:start">
 						${block(`<h2>Bans standing</h2><p>${num(o.BANS)} in all, by reason</p>`, `<div class="body flush">${rank(reasons, "--s-bans", "<b>No bans stand.</b>CrowdSec bans an address when it catches one; nothing is caught at the moment.")}</div>`)}
-						${block(`<h2>Traps</h2><a class="end" href="#traps">Switch them</a>`, `<div class="body flush"><table><tbody>${o.SWITCHES.map((s) => `<tr><td>${esc(s.NAME)}</td><td class="num">${s.ON === "yes" ? pill("good", "ok", "On") : pill("off", "off", "Off")}</td></tr>`).join("")}</tbody></table></div>`)}
+						${block(`<h2>Traps</h2><a class="end" href="#traps">Switch them</a>`, `<div class="body flush"><table><tbody>${o.SWITCHES.map((s) => `<tr><td><span class="kind"><i style="--c:${TRAP_OF[s.KEY] ? colour(TRAP_OF[s.KEY]) : "var(--s-bans)"}"></i>${esc(s.NAME)}</span></td><td class="num">${s.ON === "yes" ? pill("good", "ok", "On") : pill("off", "off", "Off")}</td></tr>`).join("")}</tbody></table></div>`)}
 					</div>
 				</div>`;
 			redraw = () => columns($("#c-activity"), t.LABELS, series, hourly);
@@ -4132,7 +4134,7 @@ ${andro.ENTERPRISE ? `<label for="md-how">How</label><select id="md-how"><option
 			main.innerHTML = block("<h2>Traps</h2>", wait());
 			const [o, t] = await Promise.all([get("overview"), get("timeline")]);
 			if (mine !== state.token) return;
-			const caught = { ssh: "ssh-decoy", web: "web-decoy", bait: "bait", tripwire: "tripwire", panel: "panel-decoy", mail: "mail-trap" };
+			const caught = TRAP_OF;
 			const what = {
 				repeat: "Bans an address CrowdSec catches on 3 separate occasions in 90 days for 30 days, and for good when it is caught again after that.",
 				ssh: "A fake SSH door that lets nobody in and records the usernames and passwords typed. Whoever tries one is banned for good.",
