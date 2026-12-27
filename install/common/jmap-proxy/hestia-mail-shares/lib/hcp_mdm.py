@@ -55,9 +55,14 @@ SWITCHES = ('SCREEN_LOCK', 'ENCRYPTION', 'FIREWALL', 'ANTIVIRUS', 'PASSKEY', 'AL
             'NO_INSTALL_APPS', 'NO_UNINSTALL_APPS', 'NO_CAMERA', 'NO_MIC', 'NO_BLUETOOTH', 'NO_USB_FILES', 'NO_SD_CARD',
             'NO_WIFI_CHANGE', 'NO_TETHERING', 'NO_VPN_CHANGE', 'NO_AIRPLANE', 'NO_ACCOUNT_CHANGE', 'NO_DATE_CHANGE',
             'NO_SAFE_BOOT', 'NO_FACTORY_RESET', 'NO_SCREENSHOTS', 'NO_LOCK_CAMERA', 'NO_LOCK_NOTIFICATIONS',
-            'SECURITY_LOG', 'NETWORK_LOG')
+            'SECURITY_LOG', 'NETWORK_LOG',
+            # set on the organization's Windows PCs (hcp_mdm_control); not judged
+            'NO_USB_RUN', 'NO_USB_PHONES')
 # settings that are one of a few words ('' is no rule), and lists of Android app packages
-CHOICES = {'UPDATE_MODE': ('', 'auto', 'night', 'postpone')}
+CHOICES = {'UPDATE_MODE': ('', 'auto', 'night', 'postpone'), 'FIREWALL_IN': ('', 'default', 'public', 'all'),
+           'USB_STORAGE': ('', 'encrypted', 'readonly', 'block')}
+# never for a personal device, whatever anybody asks for
+ORG_KEYS = ('FIREWALL_IN', 'USB_STORAGE', 'NO_USB_RUN', 'NO_USB_PHONES')
 LISTS = ('BLOCKED_APPS', 'KIOSK_APPS')
 LIST_MAX = 50
 PKG_RE = r'[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+'
@@ -116,7 +121,7 @@ KEYS_OF = {
     'mac': _COMPUTER,
     'other': _COMPUTER + ('ALLOW_ROOTED',),
     'windows': _COMPUTER + ('SECURE_BOOT', 'TPM', 'AV_CURRENT', 'AUTO_UPDATE', 'CLOUD_PROTECTION', 'BLOCK_UNWANTED', 'SMARTSCREEN',
-                            'NO_GUEST', 'UPDATE_DEADLINE_DAYS'),
+                            'NO_GUEST', 'UPDATE_DEADLINE_DAYS') + ORG_KEYS,
 }
 
 
@@ -1003,6 +1008,8 @@ def policy(db=None):
                 p[k] = s[k] if k in KEYS_OF[g] and s.get(k) in words else ''
             for k in LISTS:
                 p[k] = package_list(s.get(k)) if k in KEYS_OF[g] else ''
+            if o == 'byod':
+                p.update({k: '' if k in CHOICES else 'no' for k in ORG_KEYS})
             if s.get('ACTION') in ('notify', 'block'):
                 p['ACTION'] = s['ACTION']
             for k in MIN_OS_OF[g]:
@@ -1056,6 +1063,10 @@ def _apply(pol, ownership, key, value):
                 raise Fail(sec.E_INVALID, 'a version like 17.5, or nothing')
         else:
             raise Fail(sec.E_INVALID, 'no such setting')
+        if key in ORG_KEYS:
+            which = tuple(o for o in which if o != 'byod')
+            if not which:
+                raise Fail(sec.E_INVALID, "that rule is only for the organization's own devices, never for a personal one")
         # a rule goes to the kinds of device that have it
         groups = [g for g in groups if (m.group(1) in MIN_OS_OF[g] if m else key in KEYS_OF[g])]
         if not groups:
@@ -2349,6 +2360,11 @@ def delete(user, did, actor=''):
     merging = _mod('hcp_mdm_merge')
     if merging:
         merging.forget(db, did)
+    control, windows = _mod('hcp_mdm_control'), _mod('hcp_mdm_windows')
+    if control:
+        control.forget(db, did)
+    if windows:
+        windows.forgotten(did)
 
 
 def events(days=30, user=None):
