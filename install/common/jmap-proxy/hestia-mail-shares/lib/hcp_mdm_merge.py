@@ -36,7 +36,7 @@ HISTORY = (('events', 'device'), ('asset_log', 'device'), ('asset_accept', 'devi
            ('sightings', 'device'), ('gone', 'device'), ('pc_runs', 'device'), ('places', 'device'), ('netlog', 'device'),
            ('seclog', 'device'), ('signin_certs', 'mdm'), ('watch', 'device'), ('untrusted', 'device'),
            # and so does what was set for that one PC (hcp_mdm_control)
-           ('usb_seen', 'device'), ('usb_allow', 'device'), ('fw_rules', 'who'))
+           ('usb_seen', 'device'), ('usb_allow', 'device'), ('fw_rules', 'who'), ('usb_ok', 'who'))
 # what is so now: the newer record's word counts, part by part: (table, column, what tells the parts apart)
 NOW = (('posture', 'item'), ('programs', 'evidence'), ('program_state', 'evidence'), ('apps', ''), ('patch_status', ''), ('track', ''))
 # belongs to the ID a program on the device calls in with: goes when that ID goes
@@ -250,8 +250,9 @@ def _merge(db, a, b, actor, words):
         if 'apple_devices' in have:
             if db.execute('SELECT 1 FROM apple_devices WHERE mdm = ?', (new['id'],)).fetchone():
                 for (dead,) in db.execute('SELECT ref FROM apple_devices WHERE mdm = ?', (old['id'],)).fetchall():
-                    db.execute('DELETE FROM apple_commands WHERE ref = ?', (dead,))
-                    db.execute('DELETE FROM apple_devices WHERE ref = ?', (dead,))
+                    for t in ('apple_commands', 'apple_rules', 'apple_devices'):
+                        if t in have:
+                            db.execute('DELETE FROM %s WHERE ref = ?' % t, (dead,))
             db.execute('UPDATE apple_devices SET mdm = ? WHERE mdm = ?', (k, g))
         for t, col in CLIENT:
             if t in have:

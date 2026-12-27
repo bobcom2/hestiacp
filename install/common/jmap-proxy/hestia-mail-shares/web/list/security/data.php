@@ -239,7 +239,7 @@ if (($_SERVER["REQUEST_METHOD"] ?? "") === "POST") {
 			"mdm-watch" => "mdm_manage", "mdm-watch-stop" => "mdm_manage", "mdm-signout" => "mdm_manage", "mdm-live" => "mdm_manage",
 			"mdm-install" => "mdm_manage", "mdm-remove" => "mdm_manage", "mdm-apk-add" => "mdm_manage", "mdm-apk-delete" => "mdm_manage",
 			"mdm-windows-on" => "mdm_manage", "mdm-windows-off" => "mdm_manage", "mdm-windows-rules" => "mdm_manage",
-			"mdm-fw-add" => "mdm_manage", "mdm-fw-change" => "mdm_manage", "mdm-fw-on" => "mdm_manage", "mdm-fw-off" => "mdm_manage", "mdm-fw-delete" => "mdm_manage", "mdm-usb" => "mdm_manage",
+			"mdm-fw-add" => "mdm_manage", "mdm-fw-change" => "mdm_manage", "mdm-fw-on" => "mdm_manage", "mdm-fw-off" => "mdm_manage", "mdm-fw-delete" => "mdm_manage", "mdm-usb" => "mdm_manage", "mdm-drive-add" => "mdm_manage", "mdm-drive-delete" => "mdm_manage",
 			"mdm-apple-request" => "mdm_manage", "mdm-apple-send" => "mdm_manage", "mdm-apple-decrypt" => "mdm_manage",
 			"mdm-apple-file" => "mdm_manage", "mdm-apple-cert" => "mdm_manage", "mdm-apple-on" => "mdm_manage",
 			"mdm-apple-off" => "mdm_manage", "mdm-apple-rules" => "mdm_manage", "mdm-apple-sync" => "mdm_manage",
@@ -545,7 +545,7 @@ if (($_SERVER["REQUEST_METHOD"] ?? "") === "POST") {
 		$value = trim(preg_replace("/[\\x00-\\x1f<>]+/", " ", (string) ($_POST["value"] ?? "")));
 		$no_account = ["mdm-policy", "mdm-policy-preview", "mdm-android-signup", "mdm-android-sync", "mdm-windows-on", "mdm-windows-off", "mdm-windows-rules", "mdm-report-schedule", "mdm-report-send",
 			"mdm-apple-request", "mdm-apple-send", "mdm-apple-decrypt", "mdm-apple-file", "mdm-apple-cert", "mdm-apple-on", "mdm-apple-off", "mdm-apple-rules", "mdm-apple-sync",
-			"mdm-apk-add", "mdm-apk-delete", "mdm-asset-settings", "mdm-fw-add", "mdm-fw-change", "mdm-fw-on", "mdm-fw-off", "mdm-fw-delete"];
+			"mdm-apk-add", "mdm-apk-delete", "mdm-asset-settings", "mdm-fw-add", "mdm-fw-change", "mdm-fw-on", "mdm-fw-off", "mdm-fw-delete", "mdm-drive-add", "mdm-drive-delete"];
 		if (!in_array($action, $no_account, true) && !preg_match('/^[[:alnum:]][-.\w]{0,30}$/', $who)) {
 			sd_out(["error" => "Unknown account."], 400);
 		}
@@ -555,7 +555,7 @@ if (($_SERVER["REQUEST_METHOD"] ?? "") === "POST") {
 		// the password again for what opens access or changes the rules: a session left open can't
 		if (in_array($action, ["mdm-policy", "mdm-found", "mdm-compromised", "mdm-retire", "mdm-allow-root", "mdm-wipe", "mdm-android-signup", "mdm-windows-on", "mdm-windows-off", "mdm-windows-rules", "mdm-remote", "mdm-locate", "mdm-track", "mdm-logs",
 			"mdm-watch", "mdm-install", "mdm-remove", "mdm-signout", "mdm-updates-code",
-			"mdm-fw-add", "mdm-fw-change", "mdm-fw-on", "mdm-fw-off", "mdm-fw-delete", "mdm-usb",
+			"mdm-fw-add", "mdm-fw-change", "mdm-fw-on", "mdm-fw-off", "mdm-fw-delete", "mdm-usb", "mdm-drive-add", "mdm-drive-delete",
 			"mdm-apple-request", "mdm-apple-send", "mdm-apple-decrypt", "mdm-apple-cert", "mdm-apple-on", "mdm-apple-off", "mdm-apple-rules"], true)) {
 			$fp = tmpfile();
 			fwrite($fp, (string) ($_POST["password"] ?? "") . "\n");
@@ -749,9 +749,9 @@ if (($_SERVER["REQUEST_METHOD"] ?? "") === "POST") {
 			}
 			sd_out($action === "mdm-merge" ? ["ok" => "It is one record now: #" . (int) ($data["NUMBER"] ?? 0) . ".", "DEVICE" => $data] : ["ok" => "They stay two devices."]);
 		}
-		// a firewall rule for the organization's Windows PCs (v-change-mdm-firewall), or USB drives on
-		// one of them for a while (v-change-mdm-usb)
-		if (in_array($action, ["mdm-fw-add", "mdm-fw-change", "mdm-fw-on", "mdm-fw-off", "mdm-fw-delete", "mdm-usb"], true)) {
+		// a firewall rule for the organization's Windows PCs (v-change-mdm-firewall), a USB drive that is
+		// approved on them (v-change-mdm-usb-drive), or any USB drive on one computer for a while (v-change-mdm-usb)
+		if (in_array($action, ["mdm-fw-add", "mdm-fw-change", "mdm-fw-on", "mdm-fw-off", "mdm-fw-delete", "mdm-usb", "mdm-drive-add", "mdm-drive-delete"], true)) {
 			if (!is_file("/usr/local/hestia/bin/v-change-mdm-firewall")) {
 				sd_out(["error" => "The firewall and USB settings are not installed."], 404);
 			}
@@ -761,7 +761,21 @@ if (($_SERVER["REQUEST_METHOD"] ?? "") === "POST") {
 					sd_out(["error" => "Pick for how long."], 400);
 				}
 				$cmd = "v-change-mdm-usb " . quoteshellarg($who) . " " . quoteshellarg($id) . " " . quoteshellarg($value);
-				$said = $value === "0" ? "Ended: USB drives go back to what the policy says once the PC has called in and was restarted." : "Allowed. The PC hears of it at its next call and applies it after a restart.";
+				$said = $value === "0" ? "Ended: USB drives go back to what the policy says once the computer has heard of it." : "Allowed. A PC hears of it at its next call, a Mac straight away.";
+			} elseif ($action === "mdm-drive-delete") {
+				$rule = (string) ($_POST["rule"] ?? "");
+				if (!preg_match('/^\d{1,9}$/', $rule)) {
+					sd_out(["error" => "Unknown drive."], 400);
+				}
+				$cmd = "v-change-mdm-usb-drive delete " . quoteshellarg($rule);
+				$said = "It is off the list. Each PC hears of it at its next call.";
+			} elseif ($action === "mdm-drive-add") {
+				$fields = json_decode((string) ($_POST["fields"] ?? ""), true);
+				if (!is_array($fields) || strlen((string) $_POST["fields"]) > 2000) {
+					sd_out(["error" => "That drive can't be read."], 400);
+				}
+				$cmd = "v-change-mdm-usb-drive add " . quoteshellarg((string) json_encode($fields, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE));
+				$said = "The drive is approved. Each PC hears of it at its next call; plug the drive in again after that.";
 			} else {
 				$rule = (string) ($_POST["rule"] ?? "");
 				$fields = json_decode((string) ($_POST["fields"] ?? ""), true);

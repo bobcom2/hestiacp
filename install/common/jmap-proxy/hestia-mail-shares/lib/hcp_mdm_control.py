@@ -1,15 +1,18 @@
 #!/usr/bin/python3
-"""The firewall and the USB drives of the organization's Windows PCs. The device policy says what
-holds for all of them (FIREWALL_IN, USB_STORAGE, NO_USB_RUN, NO_USB_PHONES); beside it stand the
-firewall rules somebody made here, each for every such PC or for one, and the PCs that may use USB
-drives for a while although the policy says no. hcp_mdm_windows gives all of it to the PCs at their
-next call. A personal PC is never given any of this, and its USB drives are never listed."""
+"""The firewall and the USB drives of the organization's Windows PCs and Macs. The device policy says
+what holds for all of them (FIREWALL_IN, USB_STORAGE and so on); beside it stand the firewall rules
+somebody made here, each for every such PC or for one, the USB drives that are approved by their
+serial number, and the computers that may use any USB drive for a while. hcp_mdm_windows gives all
+of it to the PCs at their next call, hcp_mdm_apple gives the Macs what macOS can be told: the
+firewall as a whole, and external storage. A personal computer is never given any of this, and its
+USB drives are never listed."""
 import ipaddress
 import json
 import os
 import re
 import socket
 import time
+from xml.sax.saxutils import escape
 
 import hcp_mdm as mdm
 import hcp_security as sec
@@ -18,6 +21,11 @@ from hcp_mdm import Fail
 NODE = './Vendor/MSFT/Firewall/MdmStore/'
 PROFILES = (('Domain', 'domain', 'work', 1), ('Private', 'private', 'private', 2), ('Public', 'public', 'public', 4))
 REMOVABLE = './Device/Vendor/MSFT/Policy/Config/ADMX_RemovableStorage/'
+INSTALL = './Device/Vendor/MSFT/Policy/Config/DeviceInstallation/'
+# What every USB drive and card reader says it is, and nothing else does: a keyboard or mouse is
+# Class_03, a hub Class_09. Blocking a whole kind of device, "USB" say, would take those along
+STORAGE = 'USB\\Class_08'
+MAX_DRIVES = 200
 WHO = {'org': "every PC of the organization", 'own': "the administrator's own PCs", 'cope': 'the PCs handed out'}
 WORDS = ('LocalSubnet', 'Internet', 'Intranet')
 MAX_RULES = 50
@@ -36,7 +44,8 @@ def tables(db):
                   made INTEGER, changed INTEGER, actor TEXT)''')
     db.execute('CREATE TABLE IF NOT EXISTS usb_allow (device TEXT PRIMARY KEY, until INTEGER, made INTEGER, actor TEXT)')
     db.execute('''CREATE TABLE IF NOT EXISTS usb_seen (device TEXT, ref TEXT, kind TEXT, name TEXT, first INTEGER, last INTEGER,
-                  seen INTEGER, PRIMARY KEY (device, ref))''')
+                  seen INTEGER, usb TEXT DEFAULT '', PRIMARY KEY (device, ref))''')
+    db.execute('CREATE TABLE IF NOT EXISTS usb_ok (id INTEGER PRIMARY KEY, ref TEXT, name TEXT, who TEXT, made INTEGER, actor TEXT)')
     return db
 
 
@@ -47,6 +56,11 @@ def connect():
 def ours(dev):
     """Whether this is a PC the organization may set up: a Windows one, not personal, still in use."""
     return bool(dev) and dev['platform'] == 'windows' and dev['ownership'] in ('own', 'cope') and dev['state'] != 'retired'
+
+
+def holds(dev):
+    """The same, or a Mac: what may be let use USB drives for a while."""
+    return ours(dev) or (bool(dev) and dev['platform'] == 'macos' and dev['ownership'] in ('own', 'cope') and dev['state'] != 'retired')
 
 
 # ------------------------------------------------------------------ this server, as a PC reaches it
@@ -144,6 +158,13 @@ def _program(text):
     return p
 
 
+def _for_whom(db, who):
+    if who not in WHO:
+        dev = mdm._rows(db, 'WHERE id = ?', (who,))
+        if not dev or not ours(dev[0]):
+            raise Fail(sec.E_INVALID, 'that is for the Windows PCs of the organization, or for one of them')
+
+
 def clean(f, db):
     """A rule as somebody typed it, checked. What would open a PC to everybody, or cut it off from
     this server for good, is refused."""
@@ -162,10 +183,7 @@ def clean(f, db):
     if not set(nets) <= {p[1] for p in PROFILES}:
         raise Fail(sec.E_INVALID, 'the networks are domain, private and public')
     r['networks'] = '' if len(set(nets)) in (0, len(PROFILES)) else ','.join(p[1] for p in PROFILES if p[1] in nets)
-    if r['who'] not in WHO:
-        dev = mdm._rows(db, 'WHERE id = ?', (r['who'],))
-        if not dev or not ours(dev[0]):
-            raise Fail(sec.E_INVALID, 'a rule is for the PCs of the organization, or for one of them')
+    _for_whom(db, r['who'])
     if r['act'] == 'allow' and r['way'] == 'in' and not (r['ports'] or r['addresses'] or r['program']):
         raise Fail(sec.E_INVALID, 'that would open the PC to everybody: name a port, a program or who may come in')
     why = cuts_off(r)
@@ -302,12 +320,69 @@ def delete(rid, actor=''):
 
 # ------------------------------------------------------------------ USB drives
 
+def drive_id(text):
+    """A USB drive as Windows names it, USB\\VID_0781&PID_5581\\serial number, in one spelling."""
+    m = re.fullmatch(r'USB\\VID_([0-9A-F]{4})&PID_([0-9A-F]{4})\\([\x21-\x7e]{1,120})', str(text or '').strip().upper())
+    if not m or re.search(r'[\\,;<>"|]', m.group(3)):
+        raise Fail(sec.E_INVALID, 'that is not the ID of one drive: it looks like USB\\VID_0781&PID_5581\\4C530001230101117392')
+    if m.group(3)[1:2] == '&':
+        # Windows made that number up from the socket the drive is in: another drive in there has it too
+        raise Fail(sec.E_INVALID, 'that drive has no serial number of its own, so it can not be told from others')
+    return 'USB\\VID_%s&PID_%s\\%s' % m.groups()
+
+
+def _has_number(ref):
+    try:
+        return bool(drive_id(ref))
+    except Fail:
+        return False
+
+
+OK_COLS = ('id', 'ref', 'name', 'who', 'made', 'actor')
+
+
+def approved(db):
+    return [dict(zip(OK_COLS, r)) for r in db.execute('SELECT %s FROM usb_ok ORDER BY name, id' % ', '.join(OK_COLS))]
+
+
+def approve(fields, actor=''):
+    """One USB drive, known by its serial number, may be used where the policy lets in only such."""
+    db = connect()
+    if not isinstance(fields, dict):
+        raise Fail(sec.E_INVALID, 'a drive is a set of fields')
+    ref, who = drive_id(fields.get('ref')), str(fields.get('who') or 'org')
+    name = ' '.join(mdm._text(fields.get('name'), 60).split()) or 'USB drive'
+    _for_whom(db, who)
+    have, now = approved(db), int(time.time())
+    if any(d['ref'] == ref and d['who'] in (who, 'org') for d in have):
+        raise Fail(sec.E_INVALID, 'that drive is approved already')
+    if len(have) >= MAX_DRIVES:
+        raise Fail(sec.E_INVALID, 'at most %d approved drives' % MAX_DRIVES)
+    with db:
+        if who == 'org':
+            db.execute('DELETE FROM usb_ok WHERE ref = ?', (ref,))      # (it was approved for some of them)
+        did = db.execute('INSERT INTO usb_ok (ref, name, who, made, actor) VALUES (?,?,?,?,?)', (ref, name, who, now, mdm._text(actor, 40))).lastrowid
+        mdm._event(db, '', None, 'policy', 'USB drive “%s” approved (%s)' % (name, ref), actor)
+    return {'ID': did}
+
+
+def disapprove(did, actor=''):
+    db = connect()
+    d = next((x for x in approved(db) if str(x['id']) == str(did)), None)
+    if not d:
+        raise Fail(sec.E_NOTEXIST, 'no such approved drive')
+    with db:
+        db.execute('DELETE FROM usb_ok WHERE id = ?', (d['id'],))
+        mdm._event(db, '', None, 'policy', 'USB drive “%s” is no longer approved (%s)' % (d['name'], d['ref']), actor)
+    return {'ID': d['id']}
+
+
 def allow_usb(user, did, hours, actor=''):
-    """USB drives on one PC for so many hours, whatever the policy says; 0 ends it."""
+    """USB drives on one computer for so many hours, whatever the policy says; 0 ends it."""
     db = connect()
     dev = mdm._one(db, mdm._user(user), did)
-    if not ours(dev):
-        raise Fail(sec.E_INVALID, "that is not one of the organization's Windows PCs")
+    if not holds(dev):
+        raise Fail(sec.E_INVALID, "that is not one of the organization's Windows PCs or Macs")
     if not re.fullmatch(r'\d{1,4}', str(hours)) or int(hours) > MAX_HOURS:
         raise Fail(sec.E_INVALID, 'a number of hours, %d at most (0 ends it)' % MAX_HOURS)
     now, hours = int(time.time()), int(hours)
@@ -318,6 +393,10 @@ def allow_usb(user, did, hours, actor=''):
             mdm._event(db, user, dev, 'changed', 'may use USB drives for %s' % ('%d days' % (hours // 24) if hours >= 48 else '%d hours' % hours), actor)
         elif had:
             mdm._event(db, user, dev, 'changed', 'USB drives are back to what the policy says', actor)
+    if dev['platform'] == 'macos':
+        apple = mdm._mod('hcp_mdm_apple')
+        if apple:
+            apple.push_policy()     # (a Mac is woken and told straight away; the end comes with its next sync)
     return {'UNTIL': now + hours * 3600 if hours else 0}
 
 
@@ -337,14 +416,18 @@ def keep_usb(db, dev, items):
         return int(v) if re.fullmatch(r'\d{9,10}', str(v or '')) and int(v) <= now + 86400 else 0
     for i in items[:MAX_USB]:
         if isinstance(i, dict) and mdm._text(i.get('r'), 200):
-            new[mdm._text(i.get('r'), 200)] = ('phone' if i.get('k') == 'phone' else 'drive', ' '.join(mdm._text(i.get('n'), 120).split()) or 'USB drive', when(i.get('f')), when(i.get('l')))
-    known = {r[0] for r in db.execute('SELECT ref FROM usb_seen WHERE device = ?', (dev['id'],))}
-    fresh = [v[1] for ref, v in new.items() if ref not in known]
+            usb = str(i.get('u') or '').upper()
+            new[mdm._text(i.get('r'), 200)] = (usb if re.fullmatch(r'USB\\VID_[!-~]{1,190}', usb) else '', 'phone' if i.get('k') == 'phone' else 'drive', ' '.join(mdm._text(i.get('n'), 120).split()) or 'USB drive', when(i.get('f')), when(i.get('l')))
+    known = {x for r in db.execute('SELECT ref, usb FROM usb_seen WHERE device = ?', (dev['id'],)) for x in r if x}
+    fresh = [v[2] for ref, v in new.items() if ref not in known and v[0] not in known]
     with db:
-        for ref, (kind, name, first, last) in new.items():
-            db.execute('INSERT INTO usb_seen (device, ref, kind, name, first, last, seen) VALUES (?,?,?,?,?,?,?) ON CONFLICT(device, ref) DO UPDATE SET '
-                       'kind = excluded.kind, name = excluded.name, last = MAX(last, excluded.last), seen = excluded.seen, '
-                       'first = CASE WHEN first = 0 THEN excluded.first ELSE first END', (dev['id'], ref, kind, name, first, last, now))
+        for ref, (usb, kind, name, first, last) in new.items():
+            if kind == 'drive' and usb and usb != ref.upper():
+                # listed before as a drive that was kept out, now as the disk it is
+                db.execute('DELETE FROM usb_seen WHERE device = ? AND usb = ? AND ref != ?', (dev['id'], usb, ref))
+            db.execute('INSERT INTO usb_seen (device, ref, kind, name, first, last, seen, usb) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(device, ref) DO UPDATE SET '
+                       'usb = CASE WHEN excluded.usb = \'\' THEN usb ELSE excluded.usb END, kind = excluded.kind, name = excluded.name, last = MAX(last, excluded.last), seen = excluded.seen, '
+                       'first = CASE WHEN first = 0 THEN excluded.first ELSE first END', (dev['id'], ref, kind, name, first, last, now, usb))
         # Windows forgets what was plugged in when somebody clears it: kept here for a year all the same
         db.execute('DELETE FROM usb_seen WHERE device = ? AND seen < ?', (dev['id'], now - 365 * 86400))
         if fresh and known:
@@ -356,7 +439,7 @@ def forget(db, did):
     """A record is gone: what was set and listed for that PC alone goes too."""
     tables(db)
     with db:
-        for t, col in (('usb_allow', 'device'), ('usb_seen', 'device'), ('fw_rules', 'who')):
+        for t, col in (('usb_allow', 'device'), ('usb_seen', 'device'), ('fw_rules', 'who'), ('usb_ok', 'who')):
             db.execute('DELETE FROM %s WHERE %s = ?' % (t, col), (did,))
 
 
@@ -364,7 +447,7 @@ def tidy(db):
     """Nothing stays of a PC that is a personal one now."""
     tables(db)
     for (did,) in db.execute("SELECT id FROM devices WHERE ownership = 'byod' AND (id IN (SELECT device FROM usb_seen) "
-                             'OR id IN (SELECT device FROM usb_allow) OR id IN (SELECT who FROM fw_rules))').fetchall():
+                             'OR id IN (SELECT device FROM usb_allow) OR id IN (SELECT who FROM fw_rules) OR id IN (SELECT who FROM usb_ok))').fetchall():
         forget(db, did)
 
 
@@ -397,6 +480,33 @@ def _key(r):
     return 'fwr_%d_%d' % (r['id'], r['rev'])
 
 
+def _numbered(items):
+    """A list as Windows keeps it in one value: 1, item, 2, item, with a sign of its own between them."""
+    return '&#xF000;'.join('%d&#xF000;%s' % (n, escape(i, {'"': '&quot;'})) for n, i in enumerate(items, 1))
+
+
+def mac_firewall(p):
+    """The Mac's firewall, as Apple's payload has it; empty when the policy says nothing about it. It
+    only knows what comes in, and apps, not ports: rules made here are for PCs."""
+    shut, apps, stealth = p.get('FIREWALL_IN') == 'all', (p.get('FIREWALL_BLOCK_APPS') or '').split(), p.get('FIREWALL_STEALTH') == 'yes'
+    if not (shut or apps or stealth or p.get('FIREWALL') == 'yes'):
+        return {}
+    out = {'EnableFirewall': True}
+    if shut:
+        out['BlockAllIncoming'] = True
+    if stealth:
+        out['EnableStealthMode'] = True
+    if apps:
+        out['Applications'] = [{'BundleID': a, 'Allowed': False} for a in apps]
+    return out
+
+
+def mac_storage(db, dev, p):
+    """Whether external storage is kept off a Mac for now."""
+    tables(db)
+    return p.get('USB_STORAGE') == 'block' and holds(dev) and not usb_until(db, dev['id'])
+
+
 def windows_rules(db, dev, p):
     """What a PC is given, P being its policy: (key, label, where, format, value, how it is taken
     back: True deleted, False left as it is, a value put in its place). Format 'rule': the fields of one firewall rule, which Windows takes together or not at all."""
@@ -423,6 +533,16 @@ def windows_rules(db, dev, p):
         elif usb == 'encrypted':
             out.append(('usb_encrypted', 'USB drives can be written to only when encrypted (BitLocker)', './Device/Vendor/MSFT/BitLocker/RemovableDrivesRequireEncryption',
                         'chr', on + '<data id="RDVCrossOrg" value="false"/>', off))
+        elif usb == 'approved':
+            # The order counts: first that the exact drive wins over the kind of device, then which
+            # drives, then what is kept out. Taken back the other way round
+            mine = list(dict.fromkeys(d['ref'] for d in approved(db) if d['who'] in ('org', dev['ownership'], dev['id'])))
+            out.append(('usb_only_1', 'Approved USB drives: the drive itself counts first', INSTALL + 'EnableInstallationPolicyLayering', 'chr', on, off))
+            if mine:
+                out.append(('usb_only_2', 'Approved USB drives: %d let in' % len(mine), INSTALL + 'AllowInstallationOfMatchingDeviceInstanceIDs', 'chr',
+                            '%s<data id="DeviceInstall_Instance_IDs_Allow_List" value="%s"/>' % (on, _numbered(mine)), off))
+            out.append(('usb_only_3', 'Approved USB drives: every other one kept out', INSTALL + 'PreventInstallationOfMatchingDeviceIDs', 'chr',
+                        '%s<data id="DeviceInstall_IDs_Deny_Retroactive" value="true"/><data id="DeviceInstall_IDs_Deny_List" value="%s"/>' % (on, _numbered([STORAGE])), off))
         if p.get('NO_USB_RUN') == 'yes' and usb != 'block':
             out.append(('usb_run', 'No programs started from USB drives', REMOVABLE + 'RemovableDisks_DenyExecute_Access_2', 'chr', on, off))
         if p.get('NO_USB_PHONES') == 'yes' and usb != 'block':
@@ -460,8 +580,25 @@ def overview():
         rules.append(dict({k.upper(): r[k] for k in COLS if k != 'rev'}, WORDS=words(r), NOTE=note(r), HELD=cuts_off(r),
                           PCS=[{'ID': p['ID'], 'NAME': p['NAME'], 'STATE': said.get((p['ID'], _key(r)), 'waiting' if p['GETS'] == 'yes' else 'not sent')} for p in on]))
     here = {p['ID']: p for p in pcs}
-    seen = [dict(zip(('DEVICE', 'REF', 'KIND', 'NAME', 'FIRST', 'LAST'), r)) for r in db.execute(
-        'SELECT device, ref, kind, name, first, last FROM usb_seen ORDER BY last DESC') if r[0] in here]
-    pol = mdm.policy(db)['windows']
-    return {'SCOPE': scope, 'LOST': windows.lost(db), 'PCS': pcs, 'RULES': rules, 'USB': seen,
-            'POLICY': {o: {k: pol[o][k] for k in mdm.ORG_KEYS + ('FIREWALL',)} for o in ('own', 'cope')}}
+    ok = approved(db)
+    seen = []
+    for r in db.execute('SELECT device, ref, kind, name, first, last, usb FROM usb_seen ORDER BY last DESC').fetchall():
+        if r[0] in here:
+            s = dict(zip(('DEVICE', 'REF', 'KIND', 'NAME', 'FIRST', 'LAST'), r))
+            # what it can be approved by; none for a phone, or a drive without a serial number
+            s['DRIVE'] = r[6] if r[2] == 'drive' and _has_number(r[6]) else ''
+            s['OK'] = 'yes' if any(d['ref'] == s['DRIVE'] and d['who'] in ('org', here[r[0]]['OWNERSHIP'], r[0]) for d in ok) else 'no'
+            s['NONE'] = 'yes' if r[2] == 'drive' and r[6] and not s['DRIVE'] else 'no'
+            s['OUT'] = 'yes' if r[2] == 'drive' and r[6] and r[1].upper() == r[6] else 'no'
+            seen.append(s)
+    macs, pol = [], mdm.policy(db)
+    apple = mdm._mod('hcp_mdm_apple')
+    for dev in mdm._rows(db):
+        if holds(dev) and not ours(dev):
+            led = bool(apple) and dev['provider'] == 'apple'
+            macs.append({'ID': dev['id'], 'NAME': dev['name'] or dev['model'] or 'Mac', 'USER': dev['user'], 'NUMBER': names.get(dev['id']) or 0, 'OWNERSHIP': dev['ownership'],
+                         'MANAGED': 'yes' if led else 'no', 'GETS': 'yes' if led and apple.conf().get('RULES') == 'all' else 'no',
+                         'USB_UNTIL': usb_until(db, dev['id']), 'RULES': [r for r in apple.rules(dev) if not r['LABEL'].startswith('Passcode')] if led else []})
+    return {'SCOPE': scope, 'LOST': windows.lost(db), 'PCS': pcs, 'RULES': rules, 'USB': seen, 'MACS': macs, 'DRIVES': [{k.upper(): d[k] for k in OK_COLS} for d in ok],
+            'POLICY': {o: {k: pol['windows'][o][k] for k in mdm._PC_KEYS + ('FIREWALL',)} for o in ('own', 'cope')},
+            'MAC_POLICY': {o: {k: pol['mac'][o][k] for k in mdm._MAC_KEYS + ('FIREWALL',)} for o in ('own', 'cope')}}

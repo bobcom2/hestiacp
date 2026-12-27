@@ -1,11 +1,12 @@
 #!/usr/bin/python3
-# info: let one PC use USB drives for a while, whatever the policy says
+# info: let one PC or Mac use USB drives for a while, whatever the policy says
 # options: USER DEVICE HOURS [ACTOR] [json]
 #
 # example: v-change-mdm-usb alice 1f2e3d4c5b6a7980 24
 #
-# This function lifts the policy's rules on USB drives from one managed Windows PC for HOURS (720 at
-# most); 0 ends it. The PC hears of it at its next call, and Windows applies it once it restarts.
+# This function lifts the policy's rules on USB drives from one managed Windows PC or Mac for HOURS
+# (720 at most); 0 ends it. A PC hears of it at its next call, and Windows applies it once it
+# restarts; a Mac is told straight away.
 import json
 import os
 import sys

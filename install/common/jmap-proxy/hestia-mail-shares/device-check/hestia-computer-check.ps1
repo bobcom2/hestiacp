@@ -5,7 +5,8 @@
 # your consent registers the computer to your account on __SERVER__ (or checks it in again).
 # From a computer that belongs to the organization it also sends the names and versions of the
 # programs, Store apps and browser extensions on it, and which USB drives, phones and cameras were
-# plugged into it (their names, never what is on them); from a personal computer it never does.
+# plugged into it (names and serial numbers, never what is on them); from a personal computer it
+# never does.
 # Nothing is installed and nothing runs in the background unless you answer yes to "check in by
 # itself every day": then a copy of this script is kept in %LOCALAPPDATA%\HestiaComputerCheck and
 # a task named "Hestia computer check" (Task Scheduler) runs it once a day as you. The secret that
@@ -270,7 +271,7 @@ function Get-Extensions {
 # first and last plugged in. Nothing on them is read. Sent only from a computer of the organization.
 function Get-Usb {
 	$out = @()
-	$first, $last, $over = 'DEVPKEY_Device_FirstInstallDate', 'DEVPKEY_Device_LastArrivalDate', 'DEVPKEY_Device_Parent'
+	$first, $last, $over, $said = 'DEVPKEY_Device_FirstInstallDate', 'DEVPKEY_Device_LastArrivalDate', 'DEVPKEY_Device_Parent', 'DEVPKEY_Device_BusReportedDeviceDesc'
 	try {
 		# a drive shows up a second time as a "portable device": of those only what is on USB itself
 		$all = @(Get-PnpDevice -Class DiskDrive, WPD -ErrorAction SilentlyContinue | Where-Object { $_.Class -ne 'WPD' -or $_.InstanceId -match '^USB\\' })
@@ -290,8 +291,17 @@ function Get-Usb {
 			}
 			# a drive on USB says so itself, or what it hangs on does
 			if ($d.Class -ne 'WPD' -and $id -notmatch '^USBSTOR\\' -and "$($facts[$over])" -notmatch '^USB\\') { continue }
-			$out += [ordered]@{ k = $(if ($d.Class -eq 'WPD') { 'phone' } else { 'drive' }); r = $id; n = "$($d.FriendlyName)" -replace ' USB Device$', ''
+			# (u: the drive as USB knows it, with its serial number: what it can be approved by)
+			$out += [ordered]@{ k = $(if ($d.Class -eq 'WPD') { 'phone' } else { 'drive' }); r = $id; u = $(if ("$($facts[$over])" -match '^USB\\') { "$($facts[$over])" } else { '' }); n = "$($d.FriendlyName)" -replace ' USB Device$', ''
 				f = (& $when $facts[$first]); l = (& $when $facts[$last]) }
+		}
+		# drives that are plugged in but kept out by a rule never become a disk: they are only seen here
+		foreach ($d in @(Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.InstanceId -match '^USB\\' -and @($_.CompatibleID) -contains 'USB\Class_08' })) {
+			$id = "$($d.InstanceId)"
+			if (@($out | Where-Object { $_.u -eq $id }).Count) { continue }
+			$facts = @{}
+			foreach ($p in @(Get-PnpDeviceProperty -InstanceId $id -KeyName $first, $last, $said -ErrorAction SilentlyContinue)) { $facts[$p.KeyName] = $p.Data }
+			$out += [ordered]@{ k = 'drive'; r = $id; u = $id; n = $(if ("$($facts[$said])") { "$($facts[$said])" } else { "$($d.FriendlyName)" }); f = (& $when $facts[$first]); l = (& $when $facts[$last]) }
 		}
 	} catch { }
 	return , @($out | Select-Object -First 400)
@@ -344,7 +354,7 @@ foreach ($k in $words.Keys) { if ($info.posture.Contains($k)) { Write-Host ("  {
 Write-Host ''
 Write-Host "Only if this computer belongs to the organization, and never from a personal one:" -ForegroundColor Cyan
 Write-Host ("  Names and versions of {0} programs, {1} Store apps and {2} browser extensions" -f @($programs | Where-Object { $_.k -ne 'store' }).Count, @($programs | Where-Object { $_.k -eq 'store' }).Count, $extensions.Count)
-Write-Host ("  Names of the {0} USB drives, phones and cameras that were plugged in, not what is on them" -f $usb.Count)
+Write-Host ("  Names and serial numbers of the {0} USB drives, phones and cameras that were plugged in, not what is on them" -f $usb.Count)
 Write-Host ''
 do {
 	$answer = Read-Host ($(if ($saved) { 'Check this computer in again? (y/N, or l to list them)' } else { 'Register this computer? (y/N, or l to list them)' }))
@@ -352,7 +362,7 @@ do {
 	if ($list) {
 		foreach ($a in $programs) { Write-Host "  $($a.n)  $($a.v)" }
 		foreach ($a in $extensions) { Write-Host "  $($a.b) extension: $($a.n)  $($a.v)" }
-		foreach ($a in $usb) { Write-Host "  USB: $($a.n)" }
+		foreach ($a in $usb) { Write-Host "  USB: $($a.n)$(if ($a.u) { "  $($a.u.Split('\')[-1])" })" }
 	}
 } while ($list)
 if ($answer -notmatch '^(y|yes)$') { Write-Host 'Nothing was sent.'; return }

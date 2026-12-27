@@ -334,7 +334,8 @@ def _rules(db, row, now):
         rid = db.execute('SELECT id FROM win_rules WHERE device_id = ? AND key = ?', (row['device_id'], key)).fetchone()[0]
         parts.append(_set(RULE_BASE + rid, uri, fmt, data) if fmt != 'rule' else _together(rid, [
             _set(RULE_PART + rid * 20 + i, '%s/%s' % (uri, leaf), kind, value) for i, (leaf, kind, value) in enumerate(json.loads(data))]))
-    for rid, key, uri, undo in db.execute('SELECT id, key, uri, undo FROM win_rules WHERE device_id = ?', (row['device_id'],)).fetchall():
+    # by name, the last first: what keeps drives out (usb_only_3) goes before what lets some in (_2, _1)
+    for rid, key, uri, undo in db.execute('SELECT id, key, uri, undo FROM win_rules WHERE device_id = ? ORDER BY key DESC', (row['device_id'],)).fetchall():
         if key in keys:
             continue
         # (a firewall switch from before it was noted how each is taken back)

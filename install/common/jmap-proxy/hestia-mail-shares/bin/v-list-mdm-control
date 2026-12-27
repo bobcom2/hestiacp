@@ -1,12 +1,13 @@
 #!/usr/bin/python3
-# info: show the firewall rules and the USB drives of the organization's Windows PCs
+# info: show the firewall rules and the USB drives of the organization's Windows PCs and Macs
 # options: [json]
 #
 # example: v-list-mdm-control
 #
 # This function lists the firewall rules made for the managed Windows PCs and what each PC said to
-# them, the PCs that may use USB drives for now, and the USB drives, phones and cameras that were
-# plugged in, as far as the computer check found them.
+# them, the approved USB drives, the computers that may use any USB drive for now, what the Macs said
+# to their firewall and USB rules, and the USB drives, phones and cameras that were plugged in, as
+# far as the computer check found them.
 import json
 import os
 import sys
@@ -26,7 +27,11 @@ try:
             print('%4d  %s  %s: %s' % (r['ID'], 'on ' if r['LIVE'] == 'yes' else 'off', r['NAME'], r['WORDS']))
             for p in r['PCS']:
                 print('           %s: %s' % (p['NAME'], p['STATE']))
-        for p in d['PCS']:
+        for x in d['DRIVES']:
+            print('Approved USB drive %d: %s  %s  (%s)' % (x['ID'], x['NAME'], x['REF'], x['WHO']))
+        for p in d['MACS']:
+            print('Mac %s: %s' % (p['NAME'], ', '.join('%s %s' % (r['LABEL'], r['STATE']) for r in p['RULES']) or ('no rule' if p['MANAGED'] == 'yes' else 'not managed')))
+        for p in d['PCS'] + d['MACS']:
             if p['USB_UNTIL']:
                 print('USB drives allowed on %s until %s' % (p['NAME'], time.strftime('%Y-%m-%d %H:%M', time.localtime(p['USB_UNTIL']))))
         print('USB drives, phones and cameras seen: %d' % len(d['USB']))
