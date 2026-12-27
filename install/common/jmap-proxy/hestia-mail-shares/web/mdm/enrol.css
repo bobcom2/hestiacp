@@ -3,17 +3,17 @@
 :root {
 	color-scheme: light dark;
 	--plane: #17335c;
-	--surface: #fcfcfd;
+	--surface: #f5f3ef;
 	--ink: #131c2b;
 	--ink-2: #455166;
-	--line: #dde3ec;
-	--field: #76849a;
+	--line: #e0dcd3;
+	--field: #857f73;
 	--accent: #1b4f9c;
 	--act: #17407c;
 	--on-act: #fff;
 	--bad: #b0261f;
 	--bad-wash: #fbe5e2;
-	--sunk: #eef2f7;
+	--sunk: #fdfcfa;
 	--head: Bahnschrift, "DIN Alternate", "Roboto Condensed", sans-serif-condensed, "Segoe UI", system-ui, sans-serif;
 }
 @media (prefers-color-scheme: dark) {

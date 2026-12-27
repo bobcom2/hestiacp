@@ -1,9 +1,9 @@
 /* HestiaCP kit: the sign-in page in BezearOps' look (colors of hcp-security.css) */
 :root {
 	--hcp-plane: #17335c;
-	--hcp-surface: #fcfcfd;
+	--hcp-surface: #f5f3ef;
 	--hcp-ink: #131c2b;
-	--hcp-line: #dde3ec;
+	--hcp-line: #e0dcd3;
 	--hcp-accent: #1b4f9c;
 	--hcp-accent-strong: #123a78;
 	--hcp-bad: #c02b2c;
