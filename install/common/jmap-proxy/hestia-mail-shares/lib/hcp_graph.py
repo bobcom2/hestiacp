@@ -280,7 +280,7 @@ def _signins(g, days, now):
                     g.link(a['ID'], who, 'guess', last, n)
             others = len({r[1] for r in rows})
             if others >= 10:
-                g.why(who, 'low', 'Wrong passwords from %d addresses in the last %d days.' % (others, days), 'Make sure the password is long and used nowhere else.')
+                g.why(who, 'low', 'Wrong passwords from %d addresses in the last %d days.' % (others, days), 'Make sure the password is long and used nowhere else.', counts=False)
     finally:
         db.close()
 
@@ -471,9 +471,10 @@ def _uses(g, days, now):
     """Which websites use which databases (hcp_uses: named in their files, or seen connected)."""
     import hcp_uses
     k = hcp_uses.known()
+    for base, kind in k['OTHERS']:
+        _unlisted(g, base, kind)
     for site, base, first, last in k['SEEN']:
-        if base in hcp_uses.SHARED:
-            g.add('database', base, hcp_uses.SHARED[base], 'one for the whole server')
+        _unlisted(g, base)
         g.link('website:' + site, 'database:' + base, 'uses', last)
     files = {}
     for site, base, name in k['NAMED']:
@@ -482,14 +483,24 @@ def _uses(g, days, now):
         g.link('website:' + site, 'database:' + base, 'uses', note='named in ' + ', '.join(names))
 
 
+def _unlisted(g, base, kind=''):
+    """A database that is on the server and not in the panel's list."""
+    import hcp_uses
+    if 'database:' + base not in g.nodes:
+        if base in hcp_uses.SHARED:
+            g.add('database', base, hcp_uses.SHARED[base], 'one for the whole server')
+        else:
+            g.add('database', base, sub=(kind + ', ' if kind else '') + ('belongs to a program of the server' if base in hcp_uses.TOOLS else "not in the panel's list"))
+
+
 def _live(g):
     """What is connected right now, as rows whose things are in the graph. Not a part of what is linked."""
     import hcp_uses
     rows, missing = hcp_uses.live(named=[(a[8:], b[9:]) for (a, b, rel), v in g.links.items() if rel == 'uses' and v[2]])
     g.missing += [m + ' (not answering)' for m in missing]
     for r in rows:
-        if r['AT'][9:] in hcp_uses.SHARED and r['AT'].startswith('database:'):
-            g.add('database', r['AT'][9:], hcp_uses.SHARED[r['AT'][9:]], 'one for the whole server')
+        if r['AT'].startswith('database:'):
+            _unlisted(g, r['AT'][9:])
     return rows
 
 

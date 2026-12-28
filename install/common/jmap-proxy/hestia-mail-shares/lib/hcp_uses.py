@@ -29,6 +29,8 @@ MOST_FILES = 60000      # of one website
 MOST_SIZE = 512 << 10
 SERVERS = {3306: 'mysql', 5432: 'pgsql', 6432: 'pgbouncer', 6379: 'redis', 27017: 'mongodb'}
 SHARED = {'redis': 'Redis', 'mongodb': 'MongoDB'}       # one for all, without databases of the panel's
+OWN = {'mysql', 'sys', 'information_schema', 'performance_schema', 'postgres', '#mysql50#lost+found'}    # the servers' own
+TOOLS = {'phpmyadmin', 'roundcube', 'snappymail', 'rainloop', 'tachyon'}
 LEAVE = {'node_modules', 'vendor', '.git', '.svn', '.hg', 'venv', '.venv', '__pycache__', 'logs', 'stats', 'cache', '.cache', '.next', 'tmp', 'uploads', 'site-packages', '.npm', '.cargo', 'target'}
 TEXT = re.compile(r'(?i)(^\.env.*|\.(php\d?|phtml|inc|js|mjs|cjs|ts|py|rb|go|rs|java|cs|pl|lua|ex|exs|json|ya?ml|ini|conf|cfg|config|xml|toml|properties|env))$')
 COPY = re.compile(r'(?i)(example|sample|template|[.]dist\b|[.](bak|old|orig|save|swp)\b|backup|~$|package-lock|composer[.]lock|[.]min[.]js$)')
@@ -77,7 +79,7 @@ def owner(pid, roots):
 
 # --- what is named in the files ---------------------------------------------------------------
 
-def _names_in(path, rx):
+def _names_in(path, rxs):
     try:
         fd = os.open(path, os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0))
     except OSError:
@@ -87,18 +89,23 @@ def _names_in(path, rx):
         if not stat.S_ISREG(s.st_mode) or s.st_size > MOST_SIZE:
             return set()
         with os.fdopen(os.dup(fd), 'rb') as f:
-            return {m.decode() for m in rx.findall(f.read(MOST_SIZE))}
+            text = f.read(MOST_SIZE)
+            return {m.decode() for rx in rxs for m in rx.findall(text)}
     except OSError:
         return set()
     finally:
         os.close(fd)
 
 
-def scan(names, roots=None, envs=None):
-    """[(website, database, file)]: which of NAMES are named in the websites' files, up to three files each."""
-    if not names:
+def scan(names, roots=None, envs=None, others=()):
+    """[(website, database, file)]: which of NAMES are named in the websites' files, up to three files each.
+    OTHERS: databases the panel didn't make. Their names can be everyday words, so for them it must read like a
+    setting (DB_NAME=x, 'database' => 'x', postgresql://.../x)."""
+    if not names and not others:
         return []
-    rx = re.compile(rb'(?<![A-Za-z0-9_])(' + b'|'.join(re.escape(n.encode()) for n in sorted(names, key=len, reverse=True)) + rb')(?![A-Za-z0-9_])')
+    listed = lambda xs: b'|'.join(re.escape(n.encode()) for n in sorted(xs, key=len, reverse=True)) or b'(?!)'
+    rxs = [re.compile(rb'(?i:(?:db|database|dbname|pg)[a-z_]*["\']?\s*(?:=>|[:=,(])\s*["\']?|(?:postgres(?:ql)?|mysql|mariadb|mongodb)(?:\+\w+)?://[^\s"\'/]+/)(' + listed(others) + rb')(?![A-Za-z0-9_-])'),
+           re.compile(rb'(?<![A-Za-z0-9_])(' + listed(names) + rb')(?![A-Za-z0-9_])')]
     out = {}
     for root, site in (sites() if roots is None else roots).items():
         n = 0
@@ -108,13 +115,13 @@ def scan(names, roots=None, envs=None):
                 if not TEXT.search(f) or COPY.search(f):
                     continue
                 n += 1
-                for db in _names_in(os.path.join(at, f), rx):
+                for db in _names_in(os.path.join(at, f), rxs):
                     out.setdefault((site, db), []).append(os.path.relpath(os.path.join(at, f), root).replace(os.sep, '/'))
             if n > MOST_FILES:
                 break
     # (the settings the panel keeps for an app site are not in its folder)
     for path in glob.glob(os.path.join(HESTIA, 'data', 'users', '*', 'apps', '*.env')) if envs is None else envs:
-        for db in _names_in(path, rx):
+        for db in _names_in(path, rxs):
             out.setdefault((os.path.basename(path)[:-4].lower(), db), []).insert(0, "the app's settings in the panel")
     return [(s, d, f) for (s, d), fs in out.items() for f in sorted(fs, key=lambda f: (not f.startswith('the app'), not SETTINGS.search(os.path.basename(f)), f.count('/'), f))[:3]]
 
@@ -270,6 +277,7 @@ def connect():
         db = sqlite3.connect(os.path.join(HOME, 'uses.db'), timeout=30)
         db.executescript('''CREATE TABLE IF NOT EXISTS named (site TEXT, base TEXT, file TEXT);
             CREATE TABLE IF NOT EXISTS seen (site TEXT, base TEXT, first INTEGER, last INTEGER, times INTEGER, PRIMARY KEY (site, base));
+            CREATE TABLE IF NOT EXISTS others (base TEXT PRIMARY KEY, kind TEXT);
             CREATE TABLE IF NOT EXISTS about (k TEXT PRIMARY KEY, v INTEGER);''')
         return db
     finally:
@@ -279,11 +287,11 @@ def connect():
 def known():
     """{'NAMED': [(website, database, file)], 'SEEN': [(website, database, first, last)], 'AT': files last read, 'SINCE': first look}"""
     if not os.path.exists(os.path.join(HOME, 'uses.db')):
-        return {'NAMED': [], 'SEEN': [], 'AT': 0, 'SINCE': 0}
+        return {'NAMED': [], 'SEEN': [], 'OTHERS': [], 'AT': 0, 'SINCE': 0}
     db = connect()
     try:
         about = dict(db.execute('SELECT k, v FROM about'))
-        return {'NAMED': db.execute('SELECT site, base, file FROM named').fetchall(), 'SEEN': db.execute('SELECT site, base, first, last FROM seen').fetchall(), 'AT': about.get('at', 0), 'SINCE': about.get('since', 0)}
+        return {'NAMED': db.execute('SELECT site, base, file FROM named').fetchall(), 'OTHERS': db.execute('SELECT base, kind FROM others').fetchall(), 'SEEN': db.execute('SELECT site, base, first, last FROM seen').fetchall(), 'AT': about.get('at', 0), 'SINCE': about.get('since', 0)}
     finally:
         db.close()
 
@@ -299,14 +307,30 @@ def bases():
     return out
 
 
-def look(whole=False, now=None, said=None, roots=None, own=None):
+def others(listed):
+    """{database: kind} of those the servers have and the panel doesn't list."""
+    out = {}
+    if os.path.exists('/usr/bin/mariadb') or os.path.exists('/usr/bin/mysql'):
+        for n in (_run(['mariadb' if os.path.exists('/usr/bin/mariadb') else 'mysql', '-N', '-B', '-e', 'SHOW DATABASES']) or '').splitlines():
+            out[n] = 'mysql'
+    if os.path.exists('/usr/bin/psql'):
+        for n in (_postgres(['psql', '-X', '-A', '-t', '-c', 'SELECT datname FROM pg_database WHERE NOT datistemplate']) or '').splitlines():
+            out[n] = 'pgsql'
+    return {n: k for n, k in out.items() if n and n not in OWN and n not in listed}
+
+
+def look(whole=False, now=None, said=None, roots=None, own=None, more=None):
     """One look at what is open, and once a day (or WHOLE) at what the files name."""
     now = int(now or time.time())
     db = connect()
     try:
         about = dict(db.execute('SELECT k, v FROM about'))
         if whole or now - about.get('at', 0) > DAILY:
-            found = scan(bases(), roots)
+            listed = bases()
+            more = others(listed) if more is None else more
+            found = scan(listed, roots, others=set(more) - TOOLS)
+            db.execute('DELETE FROM others')
+            db.executemany('INSERT INTO others VALUES (?, ?)', more.items())
             db.execute('DELETE FROM named')
             db.executemany('INSERT INTO named VALUES (?, ?, ?)', found)
             db.execute("INSERT OR REPLACE INTO about VALUES ('at', ?)", (now,))
