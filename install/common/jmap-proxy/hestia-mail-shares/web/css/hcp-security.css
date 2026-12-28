@@ -1291,6 +1291,8 @@ a.gr-card:hover { border-color: var(--accent); background: var(--accent-wash); }
 .gr-this > span { max-width: 100%; white-space: normal; color: var(--ink-2); font-size: 0.93rem; }
 .gr-level { display: block; margin-top: 4px; }
 .gr-note { margin-top: 18px; }
+.gr-live { color: var(--good); white-space: nowrap; }
+.gr-file { overflow-wrap: anywhere; }
 .gr-more { justify-self: start; padding: 4px 0; }
 @media (max-width: 860px) {
 	.gr-pic { grid-template-columns: minmax(0, 1fr); gap: 20px; padding: 18px 14px; }

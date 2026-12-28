@@ -37,6 +37,7 @@ READS = {           # (from A to B, from B to A)
     'mailbox': ('has the mailbox', 'belongs to'),
     'website': ('has the website', 'belongs to'),
     'database': ('has the database', 'belongs to'),
+    'uses': ('uses the database', 'is used by the website'),
     'admin': ('administers', 'is administered by'),
     'device': ('uses the device', 'is used by'),
     'given': ('was given the device', 'was given to'),
@@ -466,6 +467,38 @@ def _updates(g, days, now):
         g.why(SERVER, 'low', 'It needs a restart before some updates take effect.', 'Restart it at a quiet time.', '#mdm/updates')
 
 
+def _uses(g, days, now):
+    """Which websites use which databases (hcp_uses: named in their files, or seen connected)."""
+    import hcp_uses
+    k = hcp_uses.known()
+    for site, base, first, last in k['SEEN']:
+        if base in hcp_uses.SHARED:
+            g.add('database', base, hcp_uses.SHARED[base], 'one for the whole server')
+        g.link('website:' + site, 'database:' + base, 'uses', last)
+    files = {}
+    for site, base, name in k['NAMED']:
+        files.setdefault((site, base), []).append(name)
+    for (site, base), names in files.items():
+        g.link('website:' + site, 'database:' + base, 'uses', note='named in ' + ', '.join(names))
+
+
+def _live(g):
+    """What is connected right now, as rows whose things are in the graph. Not a part of what is linked."""
+    import hcp_uses
+    rows, missing = hcp_uses.live(named=[(a[8:], b[9:]) for (a, b, rel), v in g.links.items() if rel == 'uses' and v[2]])
+    g.missing += [m + ' (not answering)' for m in missing]
+    for r in rows:
+        if r['AT'][9:] in hcp_uses.SHARED and r['AT'].startswith('database:'):
+            g.add('database', r['AT'][9:], hcp_uses.SHARED[r['AT'][9:]], 'one for the whole server')
+    return rows
+
+
+def _read_at():
+    import hcp_uses
+    k = hcp_uses.known()
+    return {'AT': k['AT'], 'SINCE': k['SINCE']}
+
+
 def _groups(g, days, now):
     db = _read('directory')
     if not db:
@@ -486,7 +519,7 @@ def _groups(g, days, now):
 
 
 PARTS = (('accounts, mailboxes and websites', _accounts), ('devices', _devices), ('sign-ins', _signins), ('visitors', _visitors), ('bans', _bans), ('held mailboxes', _holds),
-         ('known holes', _holes), ('attacks on known holes', _tried), ('the website check', _weak), ('leaked passwords', _leaked), ('the outside view', _seen_outside), ('updates', _updates), ('groups and connected sites', _groups))
+         ('known holes', _holes), ('attacks on known holes', _tried), ('the website check', _weak), ('leaked passwords', _leaked), ('the outside view', _seen_outside), ('updates', _updates), ('which websites use which databases', _uses), ('groups and connected sites', _groups))
 
 
 def build(days=30, now=None):
@@ -506,6 +539,7 @@ OPENS = {       # rel: (from A to B?, in words)
     'mailbox': (True, 'can set a new password for it'),
     'website': (True, 'can change its files'),
     'database': (True, 'can open it'),
+    'uses': (True, 'uses it, so it has the way in'),
     'device': (False, 'is signed in there, or may be'),
     'browser': (False, 'is signed in there, or may be'),
     'on': (True, 'has what is saved in it'),
@@ -560,20 +594,59 @@ def brief(n, links=None):
     return out
 
 
-def listing(days=30, now=None, g=None):
+def _now(g, rows, i=None):
+    """The live rows about I (or that I is the other end of), with what is at the other end."""
+    out = []
+    for r in rows if rows is not None else ():
+        kind, name = r['WHO']
+        who = '%s:%s' % (kind, name) if kind != 'program' else ''
+        if r['AT'] not in g.nodes or i not in (r['AT'], who, 'address:' + r['FROM']):
+            continue
+        at = 'address:' + r['FROM']
+        out.append({'THING': brief(g.nodes[r['AT']]), 'WITH': brief(g.nodes[who]) if who in g.nodes else None, 'PROGRAM': name if kind == 'program' else '' if who in g.nodes else name,
+                    'USER': r['USER'], 'FROM': r['FROM'], 'KNOWN': 'yes' if at in g.nodes else 'no', 'STATE': r['STATE'], 'N': r['N'], 'FOR': r['FOR']})
+    return out
+
+
+def _safely(g):
+    try:
+        return _live(g)
+    except Exception as e:
+        g.missing.append('what is connected now (%s)' % type(e).__name__)
+        return []
+
+
+def now_only(i):
+    """Just what is connected to I now, for looking again every few seconds."""
+    g = Graph()
+    for part in (_accounts, _uses):
+        part(g, 1, int(time.time()))
+    rows = _safely(g)
+    if i.startswith('address:'):
+        g.add('address', i[8:])
+    return {'LIVE': _now(g, rows, i), 'MISSING': g.missing, 'AT': int(time.time())}
+
+
+def listing(days=30, now=None, g=None, live=None):
     g = g or build(days, now)
+    live = _safely(g) if live is None else live
+    open_ = {}
+    for r in live:
+        for i in {r['AT'], '%s:%s' % tuple(r['WHO'])}:
+            open_[i] = open_.get(i, 0) + r['N']
     count = {}
     for a, b, _ in g.links:
         count[a] = count.get(a, 0) + 1
         count[b] = count.get(b, 0) + 1
-    nodes = [brief(n, count.get(i, 0)) for i, n in g.nodes.items()]
+    nodes = [dict(brief(n, count.get(i, 0)), NOW=open_.get(i, 0)) for i, n in g.nodes.items()]
     nodes.sort(key=lambda n: (LEVELS.index(n['LEVEL']), KINDS.index(n['KIND']), -n['LINKS'], n['NAME'].lower()))
     return {'NODES': nodes, 'LINKS': len(g.links), 'DAYS': days, 'MISSING': g.missing}
 
 
-def one(i, days=30, now=None, g=None):
+def one(i, days=30, now=None, g=None, live=None):
     """One thing with everything around it; None when it isn't there."""
     g = g or build(days, now)
+    live = _safely(g) if live is None else live
     n = g.nodes.get(i)
     if not n:
         return None
@@ -598,4 +671,4 @@ def one(i, days=30, now=None, g=None):
                 into.append(r if r[0] == SERVER else (r[0], r[1], r[2], r[3] + 1))
     into.sort(key=lambda r: r[3])
     tell = lambda rows: [{'NODE': brief(g.nodes[j]), 'BY': text, 'VIA': g.nodes[via]['NAME'], 'STEP': step} for j, via, text, step in rows]
-    return {'NODE': n, 'LINKS': links, 'REACH': tell(reach), 'ALL': all_, 'INTO': tell(into), 'DAYS': days, 'MISSING': g.missing}
+    return {'NODE': n, 'LINKS': links, 'REACH': tell(reach), 'ALL': all_, 'INTO': tell(into), 'DAYS': days, 'MISSING': g.missing, 'LIVE': _now(g, live, i), 'READ': _read_at() if n['KIND'] == 'database' else None}

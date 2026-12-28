@@ -5030,7 +5030,7 @@ ${andro.ENTERPRISE ? `<label for="md-how">How</label><select id="md-how"><option
 			const r = await get("risk", arg || "");
 			if (mine !== state.token) return;
 			const KIND = { server: ["Server", "Server"], account: ["Account", "Accounts"], mailbox: ["Mailbox", "Mailboxes"], device: ["Device", "Devices"], website: ["Website", "Websites"] };
-			const BAND = { high: pill("bad", "ban", "High"), medium: pill("warn", "off", "Medium"), low: pill("off", "off", "Low"), "": pill("ok", "on", "Nothing known") };
+			const BAND = { high: pill("bad", "ban", "High"), medium: pill("warn", "off", "Medium"), low: pill("off", "off", "Low"), "": pill("good", "ok", "Nothing known") };
 			const day = (ts) => new Date(ts * 1000).toLocaleDateString("en", { month: "short", day: "numeric" });
 			const to = (t) => (t.startsWith("#vulnerabilities/") ? "#vulnerabilities/" + encodeURIComponent(t.slice(17)) : t);
 			const here = (n) => `<a class="rk-name" href="#risk/${esc(encodeURIComponent(n.ID))}">${esc(n.NAME)}</a>`, what = (n) => `${KIND[n.KIND][0]}${n.SUB ? `, ${n.SUB}` : ""}`;
@@ -5107,6 +5107,16 @@ ${andro.ENTERPRISE ? `<label for="md-how">How</label><select id="md-how"><option
 			const name = (n) => `<a class="gr-name" href="${to(n.ID)}">${icon(n.KIND)}<span>${esc(n.NAME)}</span></a>`;
 			const what = (n) => `${KIND[n.KIND][0]}${n.SUB ? `, ${n.SUB}` : ""}`;
 			const lost = (r.MISSING || []).length ? `<div class="warnline">Not everything could be read, so something may be missing here: ${esc(r.MISSING.join("; "))}.</div>` : "";
+			/* what is connected at this moment, as rows of a table */
+			const ago = (s) => (s < 90 ? `${s} seconds` : s < 5400 ? `${Math.round(s / 60)} minutes` : s < 129600 ? `${Math.round(s / 3600)} hours` : `${Math.round(s / 86400)} days`);
+			const nowRows = (rows, id) => {
+				if (!rows.length) return `<p class="empty"><b>Nothing is connected right now.</b>${id.startsWith("database:") || id.startsWith("website:") ? "A PHP page connects for a moment and leaves again, so it is seldom caught here." : ""}</p>`;
+				return `<div class="body flush"><div class="scroll"><table><thead><tr><th>What</th><th>From</th><th>State</th><th class="num">Connections</th></tr></thead><tbody>${rows.map((l) => {
+					const other = l.THING.ID === id ? l.WITH : l.THING, out = l.STATE === "out";
+					const who = out ? (l.THING.ID === id ? "Its own program, to elsewhere" : name(l.THING)) : other && other.ID !== id ? name(other) : esc(l.PROGRAM || (l.FROM ? "Somebody" : "A program on this server"));
+					return `<tr><td>${who}${l.USER ? `<span class="sub">as the user ${esc(l.USER)}</span>` : ""}</td><td>${l.FROM ? (out ? `to ${esc(l.FROM)}` : l.KNOWN === "yes" ? `<a class="ip" href="${to("address:" + l.FROM)}">${esc(l.FROM)}</a>` : `<a class="ip" href="#address/${esc(encodeURIComponent(l.FROM))}">${esc(l.FROM)}</a>`) : "This server"}</td><td>${esc({ busy: "Working", idle: "Waiting", out: "Open", "": "Open" }[l.STATE] || l.STATE)}${l.FOR ? `<span class="sub">for ${ago(l.FOR)}</span>` : ""}</td><td class="num">${num(l.N)}</td></tr>`;
+				}).join("")}</tbody></table></div></div>`;
+			};
 			if (arg) {
 				const n = r.NODE;
 				if (!n) { main.innerHTML = `<div class="grid">${block("<h2>Not found</h2>", `<p class="empty"><b>This is not here any more.</b>It was removed, or nothing was seen of it in the last 30 days. <a href="#graph">Everything</a></p>`)}</div>`; return; }
@@ -5120,10 +5130,36 @@ ${andro.ENTERPRISE ? `<label for="md-how">How</label><select id="md-how"><option
 				const page = n.TO ? `<a class="btn" href="${esc(n.TO.startsWith("#vulnerabilities/") ? "#vulnerabilities/" + encodeURIComponent(n.TO.slice(17)) : n.TO)}">Open its own page</a>` : "";
 				main.innerHTML = `<p class="lede">${esc(n.NAME)} and everything the server has seen connected to it. Sign-ins count for ${r.DAYS} days. Click anything to put it in the middle.</p>${lost}
 					<div class="grid">${block(`<h2>${esc(n.NAME)}</h2><p>${esc(what(n))}</p>`, `<div class="body">${n.WHY.length ? `<div class="gr-why">${LEVEL[n.LEVEL]}<ul>${n.WHY.map((w) => `<li>${esc(w)}</li>`).join("")}</ul></div>` : ""}<p class="actions">${page}${["server", "account", "mailbox", "device", "website"].includes(n.KIND) ? `<a class="btn" href="#risk/${esc(encodeURIComponent(n.ID))}">Its risk score</a>` : ""}<a class="btn" href="#graph">Everything</a></p></div>${r.LINKS.length ? picture : `<p class="empty"><b>Nothing is connected to it.</b></p>`}`)}</div>
+					${n.KIND === "database" ? (() => {
+						const uses = r.LINKS.filter((l) => l.REL === "uses"), open = new Map();
+						for (const l of r.LIVE) if (l.WITH) open.set(l.WITH.ID, (open.get(l.WITH.ID) || 0) + l.N);
+						const extra = r.LIVE.filter((l) => l.WITH && l.WITH.KIND === "website" && !uses.some((u) => u.NODE.ID === l.WITH.ID)).filter((l, i, a) => a.findIndex((x) => x.WITH.ID === l.WITH.ID) === i).map((l) => ({ NODE: l.WITH, LAST: 0, NOTE: "" }));
+						const all = [...uses, ...extra], file = (u) => (u.NOTE ? u.NOTE.replace(/^named/, "Named") : "Not named in its files");
+						return `<div class="grid">${block(`<h2>Websites that use it</h2><p>${all.length || ""}</p>`, all.length ? `<div class="body flush"><div class="scroll"><table><thead><tr><th>Website</th><th>How it is known</th><th>Connected</th></tr></thead><tbody>${all.map((u) => `<tr><td>${name(u.NODE)}<span class="sub">${esc(what(u.NODE))}</span></td><td class="gr-file">${esc(file(u))}</td><td>${open.has(u.NODE.ID) ? pill("good", "ok", `Now: ${num(open.get(u.NODE.ID))}`) : u.LAST ? `Last seen ${esc(stamp(u.LAST))}` : "Not seen yet"}</td></tr>`).join("")}</tbody></table></div></div>` : `<p class="empty"><b>No website was found using it.</b>${r.READ && r.READ.AT ? `No file of the websites here names it, read ${esc(stamp(r.READ.AT))}, and none was seen connected${r.READ.SINCE ? ` since ${esc(stamp(r.READ.SINCE))}` : ""}. It may be left over, but something other than a website could still need it.` : "The websites' files were not read yet. That happens once a day."}</p>`)}</div>`;
+					})() : ""}
+					${["server", "account", "mailbox", "website", "database", "address"].includes(n.KIND) ? `<div class="grid">${block('<h2>Connected now</h2><p id="gr-when"></p>', `<div id="gr-now">${nowRows(r.LIVE, n.ID)}</div>`)}</div>` : ""}
 					<div class="grid half">${block("<h2>If somebody got into it</h2><p>what they could get at next</p>", r.ALL === "yes" ? `<p class="empty"><b>Everything on this server.</b>${n.KIND === "server" ? "" : "It leads to an administrator."}</p>${r.REACH.length ? walk(r.REACH) : ""}` : r.REACH.length ? walk(r.REACH) : `<p class="empty"><b>Nothing further that is known.</b></p>`)}
 						${block("<h2>What leads to it</h2><p>who or what could open it</p>", r.INTO.length ? walk(r.INTO) : `<p class="empty"><b>Nothing that is known.</b></p>`)}</div>
 					<p class="note gr-note">These two lists say what is possible with the way things are set up. They don't say that anybody did it.</p>
 					${r.LINKS.length ? `<div class="grid" id="gr-all">${block(`<h2>Every connection</h2><p>${r.LINKS.length}</p>`, `<div class="body flush"><div class="scroll"><table><thead><tr><th>Connection</th><th>What</th><th>Last seen</th></tr></thead><tbody>${r.LINKS.map((l) => `<tr><td>${esc(l.TEXT)}${l.NOTE ? `<span class="sub">${esc(l.NOTE)}</span>` : ""}</td><td>${name(l.NODE)}<span class="sub">${esc(what(l.NODE))}</span>${l.NODE.LEVEL === "high" || l.NODE.LEVEL === "medium" ? `<span class="gr-level">${LEVEL[l.NODE.LEVEL]}</span>` : ""}</td><td>${l.LAST ? esc(stamp(l.LAST)) : ""}${l.COUNT > 1 ? `<span class="sub">${plural(l.COUNT, "time", "times")}</span>` : ""}</td></tr>`).join("")}</tbody></table></div></div>`)}</div>` : ""}`;
+				/* looked at again every ten seconds, while somebody is looking */
+				const box = $("#gr-now");
+				if (box) {
+					const again = async () => {
+						if (mine !== state.token || !box.isConnected) return;
+						if (!document.hidden && !box.contains(document.activeElement)) {
+							try {
+								const x = await get("graphnow", n.ID);
+								if (mine !== state.token || !box.isConnected) return;
+								box.innerHTML = nowRows(x.LIVE, n.ID);
+								$("#gr-when").textContent = `at ${new Date(x.AT * 1000).toLocaleTimeString("en")}`;
+							} catch (e) { $("#gr-when").textContent = "could not be read again"; }
+						}
+						setTimeout(again, 10000);
+					};
+					$("#gr-when").textContent = `at ${new Date().toLocaleTimeString("en")}`;
+					setTimeout(again, 10000);
+				}
 				const pic = main.querySelector(".gr-pic");
 				if (!pic) return;
 				/* the lines follow the cards, so they are drawn from where those really are */
@@ -5143,8 +5179,8 @@ ${andro.ENTERPRISE ? `<label for="md-how">How</label><select id="md-how"><option
 				return;
 			}
 			const first = r.NODES.filter((n) => n.LEVEL === "high" || n.LEVEL === "medium"), kinds = Object.keys(KIND).filter((k) => r.NODES.some((n) => n.KIND === k)), MOST = 100;
-			const table = (xs) => `<div class="body flush"><div class="scroll"><table><thead><tr><th>What</th><th>Why</th><th class="num">Connections</th><th></th></tr></thead><tbody>${xs.map((n) => `<tr><td>${name(n)}<span class="sub">${esc(what(n))}</span></td><td>${esc(n.WHY[0] || "")}</td><td class="num">${num(n.LINKS)}</td><td>${LEVEL[n.LEVEL]}</td></tr>`).join("")}</tbody></table></div></div>`;
-			main.innerHTML = `<p class="lede">Who uses what, and where it leads: accounts, mailboxes, devices, websites and visitors, joined from everything the server knows. Open one to see what is connected to it.</p>${lost}
+			const table = (xs) => `<div class="body flush"><div class="scroll"><table><thead><tr><th>What</th><th>Why</th><th class="num">Connections</th><th></th></tr></thead><tbody>${xs.map((n) => `<tr><td>${name(n)}<span class="sub">${esc(what(n))}</span></td><td>${esc(n.WHY[0] || "")}</td><td class="num">${num(n.LINKS)}${n.NOW ? `<span class="sub gr-live">${num(n.NOW)} now</span>` : ""}</td><td>${LEVEL[n.LEVEL]}</td></tr>`).join("")}</tbody></table></div></div>`;
+			main.innerHTML = `<p class="lede">Who uses what, where it leads and what is connected now: accounts, mailboxes, devices, websites, databases and visitors, joined from everything the server knows. Open one to see what is connected to it.</p>${lost}
 				<div class="grid">${block(`<h2>Find something</h2><p>${plural(r.NODES.length, "thing", "things")}, ${plural(r.LINKS, "connection", "connections")}</p>`, `<div class="vi-tools"><div class="seg" role="group" aria-label="Show"><button type="button" class="btn" data-gk="" aria-pressed="true">All</button>${kinds.filter((k) => k !== "server").map((k) => `<button type="button" class="btn" data-gk="${k}" aria-pressed="false">${KIND[k][1]} <span class="n">${num(r.NODES.filter((n) => n.KIND === k).length)}</span></button>`).join("")}</div><label class="sr" for="gr-q">Find by name</label><input id="gr-q" class="vi-q" type="search" placeholder="Name, address or account" autocomplete="off" spellcheck="false"></div><div id="gr-found" aria-live="polite"></div>`)}</div>`;
 			const found = $("#gr-found");
 			let kind = "";
