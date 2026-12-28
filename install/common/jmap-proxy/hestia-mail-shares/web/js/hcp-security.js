@@ -5023,6 +5023,76 @@ ${andro.ENTERPRISE ? `<label for="md-how">How</label><select id="md-how"><option
 				b.disabled = false;
 			};
 		},
+		/* what needs attention first (v-list-sys-risk) */
+		async risk(arg) {
+			const mine = state.token;
+			main.innerHTML = block("<h2>Risk score</h2>", wait(true));
+			const r = await get("risk", arg || "");
+			if (mine !== state.token) return;
+			const KIND = { server: ["Server", "Server"], account: ["Account", "Accounts"], mailbox: ["Mailbox", "Mailboxes"], device: ["Device", "Devices"], website: ["Website", "Websites"] };
+			const BAND = { high: pill("bad", "ban", "High"), medium: pill("warn", "off", "Medium"), low: pill("off", "off", "Low"), "": pill("ok", "on", "Nothing known") };
+			const day = (ts) => new Date(ts * 1000).toLocaleDateString("en", { month: "short", day: "numeric" });
+			const to = (t) => (t.startsWith("#vulnerabilities/") ? "#vulnerabilities/" + encodeURIComponent(t.slice(17)) : t);
+			const here = (n) => `<a class="rk-name" href="#risk/${esc(encodeURIComponent(n.ID))}">${esc(n.NAME)}</a>`, what = (n) => `${KIND[n.KIND][0]}${n.SUB ? `, ${n.SUB}` : ""}`;
+			const lost = (r.MISSING || []).length ? `<div class="warnline">Not everything could be read, so these scores may be too low: ${esc(r.MISSING.join("; "))}.</div>` : "";
+			/* the score day by day: one line, read off by pointing at it */
+			const trend = (days, now, name) => {
+				const d = [...days.filter((x) => day(x.AT) !== day(Date.now() / 1000)), { AT: Date.now() / 1000, TOTAL: now }];
+				if (d.length < 2) return `<p class="note rk-none">A line of how it changes starts here tomorrow.</p>`;
+				const from = d[0].AT, x = (t) => ((t - from) / (d[d.length - 1].AT - from)) * 100, pts = d.map((p) => `${x(p.AT).toFixed(2)},${(100 - p.TOTAL).toFixed(1)}`).join(" ");
+				return `<figure class="rk-trend" data-days="${esc(JSON.stringify(d.map((p) => [Number(x(p.AT).toFixed(2)), p.TOTAL, day(p.AT)])))}"><div class="rk-plot"><svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="${esc(`${name}: ${d[0].TOTAL} on ${day(from)}, ${now} now`)}"><path class="rk-line-hi" d="M0 50H100M0 80H100"/><polygon points="0,100 ${pts} 100,100"/><polyline points="${pts}"/></svg><span class="rk-lab" style="top:50%">High</span><span class="rk-lab" style="top:80%">Medium</span><i class="rk-at" hidden></i></div><figcaption><span>${esc(day(from))}</span><output></output><span>Today</span></figcaption></figure>`;
+			};
+			const point = () => main.querySelectorAll(".rk-trend").forEach((f) => {
+				const days = JSON.parse(f.dataset.days), plot = f.querySelector(".rk-plot"), at = f.querySelector(".rk-at"), out = f.querySelector("output");
+				plot.onpointermove = (e) => {
+					const b = plot.getBoundingClientRect(), x = ((e.clientX - b.left) / b.width) * 100, n = days.reduce((a, c) => (Math.abs(c[0] - x) < Math.abs(a[0] - x) ? c : a));
+					at.hidden = false;
+					at.style.cssText = `left:${n[0]}%;top:${100 - n[1]}%`;
+					out.textContent = `${n[2]}: ${n[1]}`;
+				};
+				plot.onpointerleave = () => { at.hidden = true; out.textContent = ""; };
+			});
+			const big = (n, band, more) => `<div class="rk-big"><p><b>${n}</b> of 100</p>${BAND[band]}${more || ""}</div>`;
+			if (arg) {
+				const n = r.NODE;
+				if (!n) { main.innerHTML = `<div class="grid">${block("<h2>Not found</h2>", `<p class="empty"><b>This is not here any more.</b><a href="#risk">All scores</a></p>`)}</div>`; return; }
+				const rows = [...r.REASONS.map((x) => `<li><b class="num">${x.POINTS}</b><div><p>${esc(x.TEXT)}</p>${x.FIX ? `<p class="sub">${esc(x.FIX)}</p>` : ""}</div>${x.TO ? `<a class="btn" href="${esc(to(x.TO))}">Open</a>` : ""}</li>`),
+					...(r.VIA ? [`<li><b class="num">${r.VIA.POINTS}</b><div><p>Whoever gets into ${esc(r.VIA.NODE.NAME)} can get in here too. ${esc(r.VIA.TEXT)}</p><p class="sub">It counts by half. It goes away when ${esc(r.VIA.NODE.NAME)} is safe.</p></div><a class="btn" href="#risk/${esc(encodeURIComponent(r.VIA.NODE.ID))}">Open</a></li>`] : [])];
+				const stake = r.OPENS < 0 ? (n.KIND === "server" ? "This is the whole server, so everything is at stake." : "It leads to the whole server, so everything is at stake.") : r.OPENS ? `Somebody who got in could get at ${plural(r.OPENS, "other thing", "other things")} from here.` : "It leads to nothing else.";
+				main.innerHTML = `<p class="lede">${esc(what(n))}. How its score comes about, and what brings it down.</p>${lost}
+					<div class="grid">${block(`<h2>${esc(n.NAME)}</h2>`, `<div class="body rk-top">${big(n.SCORE, n.BAND)}${trend(r.DAYS, n.SCORE, n.NAME)}</div><div class="body"><p class="actions">${n.TO ? `<a class="btn" href="${esc(to(n.TO))}">Open its own page</a>` : ""}<a class="btn" href="#graph/${esc(encodeURIComponent(n.ID))}">See its connections</a><a class="btn" href="#risk">All scores</a></p></div>`)}</div>
+					<div class="grid">${block("<h2>What makes it weak</h2>", rows.length ? `<div class="body"><ul class="rk-sum">${rows.join("")}</ul>
+						<dl class="rk-calc"><div><dt>Taken together</dt><dd>${r.WEAK}%</dd></div><div><dt>What is at stake<span class="sub">${esc(stake)}</span></dt><dd>× ${r.STAKE}%</dd></div><div><dt>Score</dt><dd>${n.SCORE}</dd></div></dl><p class="note" style="margin-top:12px">Two problems count for more than one, but less than both added up.</p></div>` : `<p class="empty"><b>Nothing is known against it.</b>That covers only what this server looks for.</p>`)}</div>`;
+				point();
+				return;
+			}
+			const change = r.SINCE ? (r.WAS === r.TOTAL ? `<p>The same as on ${esc(day(r.SINCE))}.</p>` : `<p>${r.TOTAL < r.WAS ? "Better" : "Worse"} than on ${esc(day(r.SINCE))}, when it was ${r.WAS}.</p>`) : "";
+			const step = (s) => `<li><div><p class="sub">${here(s.NODE)}, ${esc(what(s.NODE).replace(/^./, (c) => c.toLowerCase()))}${s.OTHERS ? `. Also helps ${plural(s.OTHERS, "other", "others")}` : ""}</p><p><b>${esc(s.TEXT)}</b></p>${s.FIX ? `<p>${esc(s.FIX)}</p>` : ""}</div><p class="rk-drop"><b>−${num(s.DROP)}</b> points</p>${s.TO ? `<a class="btn" href="${esc(to(s.TO))}">Open</a>` : ""}</li>`;
+			const kinds = Object.keys(KIND).filter((k) => r.THINGS.some((n) => n.KIND === k)), MOST = 50;
+			main.innerHTML = `<p class="lede">What needs attention first. Every account, mailbox, device and website gets a score from 0 to 100: how weak it is, times what somebody could get at through it. Lower is better.</p>${lost}
+				<div class="grid">${block("<h2>This server</h2>", `<div class="body rk-top">${big(r.TOTAL, r.BAND, `${change}<p class="sub">The average of its ten highest scores. ${r.COUNT.high} high, ${r.COUNT.medium} medium, ${r.COUNT.low} low.</p>`)}${trend(r.DAYS, r.TOTAL, "This server")}</div>`)}</div>
+				<div class="grid">${block(`<h2>Do these first</h2><p>${r.MORE > r.STEPS.length ? `${r.STEPS.length} of ${num(r.MORE)}` : ""}</p>`, r.STEPS.length ? `<div class="body"><p class="note">The points are what all scores together drop by once it is done.</p><ol class="rk-steps">${r.STEPS.map(step).join("")}</ol></div>` : `<p class="empty"><b>Nothing to do.</b>No problem is known right now.</p>`)}</div>
+				${r.THINGS.length ? `<div class="grid">${block(`<h2>Every score</h2><p>${plural(r.COUNT.none, "other has", "others have")} no known problem</p>`, `<div class="body"><div class="vi-tools"><div class="seg" role="group" aria-label="Show"><button type="button" class="btn" data-rk="" aria-pressed="true">All</button>${kinds.map((k) => `<button type="button" class="btn" data-rk="${k}" aria-pressed="false">${KIND[k][1]}</button>`).join("")}</div></div></div><div id="rk-all"></div>`)}</div>` : ""}
+				<div class="grid half">${block(`<h2>What changed</h2><p>${r.SINCE ? `since ${esc(day(r.SINCE))}` : ""}</p>`, r.CHANGED.length ? `<div class="body"><ul class="rk-moved">${r.CHANGED.slice(0, 12).map((c) => `<li><span>${here(c)}<span class="sub">${esc(what(c))}</span></span><span class="${c.SCORE > c.WAS ? "up" : "down"}">${c.WAS} to ${c.SCORE}, ${c.SCORE > c.WAS ? "worse" : "better"}</span></li>`).join("")}</ul></div>` : `<p class="empty"><b>${r.SINCE ? "No score moved much." : "Nothing to compare with yet."}</b>${r.SINCE ? "" : "The scores are written down once a day."}</p>`)}
+					${block("<h2>How it is worked out</h2>", `<div class="body rk-how"><p>Counted are known holes and attacks on them, weak spots of the websites, what is open from outside, leaked passwords, administrators with only a password, lost devices and those that break the device policy, held mailboxes, and late updates.</p><p>An urgent problem weighs 70, a serious one 25, a minor one 5. 50 and more is high, 20 and more medium. The weakest thing that opens it counts by half. What is at stake then takes that down to between 60% and 100%.</p><p>The numbers put things in order. They are not the chance of a break-in, and a 0 only means that nothing is known. What you marked as fine elsewhere doesn't count.</p></div>`)}</div>`;
+			point();
+			let kind = "", all = false;
+			const show = () => {
+				const box = $("#rk-all");
+				if (!box) return;
+				const xs = r.THINGS.filter((n) => !kind || n.KIND === kind), cut = all ? xs : xs.slice(0, MOST);
+				box.innerHTML = `<div class="body flush"><div class="scroll"><table class="rk-table"><thead><tr><th>What</th><th>Score</th><th>Why</th></tr></thead><tbody>${cut.map((n) => `<tr><td>${here(n)}<span class="sub">${esc(what(n))}</span></td><td><span class="rk-score ${n.BAND}"><b>${n.SCORE}</b><i aria-hidden="true"><u style="width:${n.SCORE}%"></u></i></span></td><td>${n.WHY ? esc(n.WHY) : n.VIA ? `Through ${esc(n.VIA.NODE.NAME)}: ${esc(n.VIA.TEXT)}` : ""}${n.PROBLEMS > 1 ? `<span class="sub">and ${plural(n.PROBLEMS - 1, "other problem", "other problems")}</span>` : ""}</td></tr>`).join("")}</tbody></table></div></div>${xs.length > cut.length ? `<div class="body"><button type="button" class="btn" data-rk-all>Show all ${num(xs.length)}</button></div>` : ""}`;
+			};
+			show();
+			main.onclick = (e) => {
+				const b = e.target.closest("[data-rk]");
+				if (e.target.closest("[data-rk-all]")) { all = true; show(); }
+				if (!b) return;
+				kind = b.dataset.rk;
+				main.querySelectorAll("[data-rk]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+				show();
+			};
+		},
 		/* how everything hangs together (v-list-sys-graph) */
 		async graph(arg) {
 			const mine = state.token;
@@ -5049,7 +5119,7 @@ ${andro.ENTERPRISE ? `<label for="md-how">How</label><select id="md-how"><option
 				const walk = (xs) => { const cut = xs.slice(0, 60); return `<div class="body flush"><div class="scroll"><table><thead><tr><th>What</th><th>How</th><th class="num">Steps away</th></tr></thead><tbody>${cut.map((x) => `<tr><td>${name(x.NODE)}<span class="sub">${esc(what(x.NODE))}</span></td><td>${x.STEP > 1 ? `<span class="sub">through ${esc(x.VIA)}</span>` : ""}${esc(x.BY)}</td><td class="num">${x.STEP}</td></tr>`).join("")}</tbody></table></div></div>${xs.length > cut.length ? `<p class="note">and ${xs.length - cut.length} more</p>` : ""}`; };
 				const page = n.TO ? `<a class="btn" href="${esc(n.TO.startsWith("#vulnerabilities/") ? "#vulnerabilities/" + encodeURIComponent(n.TO.slice(17)) : n.TO)}">Open its own page</a>` : "";
 				main.innerHTML = `<p class="lede">${esc(n.NAME)} and everything the server has seen connected to it. Sign-ins count for ${r.DAYS} days. Click anything to put it in the middle.</p>${lost}
-					<div class="grid">${block(`<h2>${esc(n.NAME)}</h2><p>${esc(what(n))}</p>`, `<div class="body">${n.WHY.length ? `<div class="gr-why">${LEVEL[n.LEVEL]}<ul>${n.WHY.map((w) => `<li>${esc(w)}</li>`).join("")}</ul></div>` : ""}<p class="actions">${page}<a class="btn" href="#graph">Everything</a></p></div>${r.LINKS.length ? picture : `<p class="empty"><b>Nothing is connected to it.</b></p>`}`)}</div>
+					<div class="grid">${block(`<h2>${esc(n.NAME)}</h2><p>${esc(what(n))}</p>`, `<div class="body">${n.WHY.length ? `<div class="gr-why">${LEVEL[n.LEVEL]}<ul>${n.WHY.map((w) => `<li>${esc(w)}</li>`).join("")}</ul></div>` : ""}<p class="actions">${page}${["server", "account", "mailbox", "device", "website"].includes(n.KIND) ? `<a class="btn" href="#risk/${esc(encodeURIComponent(n.ID))}">Its risk score</a>` : ""}<a class="btn" href="#graph">Everything</a></p></div>${r.LINKS.length ? picture : `<p class="empty"><b>Nothing is connected to it.</b></p>`}`)}</div>
 					<div class="grid half">${block("<h2>If somebody got into it</h2><p>what they could get at next</p>", r.ALL === "yes" ? `<p class="empty"><b>Everything on this server.</b>${n.KIND === "server" ? "" : "It leads to an administrator."}</p>${r.REACH.length ? walk(r.REACH) : ""}` : r.REACH.length ? walk(r.REACH) : `<p class="empty"><b>Nothing further that is known.</b></p>`)}
 						${block("<h2>What leads to it</h2><p>who or what could open it</p>", r.INTO.length ? walk(r.INTO) : `<p class="empty"><b>Nothing that is known.</b></p>`)}</div>
 					<p class="note gr-note">These two lists say what is possible with the way things are set up. They don't say that anybody did it.</p>
@@ -6096,9 +6166,9 @@ ${andro.ENTERPRISE ? `<label for="md-how">How</label><select id="md-how"><option
 				: `<div class="grid">${block("<h2>Registered computers</h2>", `<p class="empty"><b>None yet.</b>Make a code above and run the check on a computer.</p>`)}</div>`}`;
 	}
 
-	const TITLES = { logs: "Server logs", graph: "Connections", websitecheck: "Website check", vulnerabilities: "Vulnerabilities", outside: "Outside view", overview: "Overview", time: "Over time", sources: "Where attacks come from", usmap: "US metro map", visitors: "Visitors", visitormap: "Visitor map", mydomains: "Your domains", profile: "Profile", sites: "Websites", address: "Look up an address", patterns: "Patterns", bans: "Bans", codes: "Reference codes", allowlist: "Allowlist", devices: "Trusted devices", blocklists: "Blocklists", cloudflare: "Cloudflare", status: "Status", traps: "Traps", response: "Response", restore: "Restore tests", events: "Sign-ins and events", mfa: "Authenticators", holds: "Held sign-ins", mailbox: "A mailbox", access: "Who can see what", mdm: "Devices", directory: "Directory", connected: "Connected sites", mailrules: "Mail rules", lookalikes: "Look-alike domains", trapcatches: "Trap catches" };
+	const TITLES = { risk: "Risk score", logs: "Server logs", graph: "Connections", websitecheck: "Website check", vulnerabilities: "Vulnerabilities", outside: "Outside view", overview: "Overview", time: "Over time", sources: "Where attacks come from", usmap: "US metro map", visitors: "Visitors", visitormap: "Visitor map", mydomains: "Your domains", profile: "Profile", sites: "Websites", address: "Look up an address", patterns: "Patterns", bans: "Bans", codes: "Reference codes", allowlist: "Allowlist", devices: "Trusted devices", blocklists: "Blocklists", cloudflare: "Cloudflare", status: "Status", traps: "Traps", response: "Response", restore: "Restore tests", events: "Sign-ins and events", mfa: "Authenticators", holds: "Held sign-ins", mailbox: "A mailbox", access: "Who can see what", mdm: "Devices", directory: "Directory", connected: "Connected sites", mailrules: "Mail rules", lookalikes: "Look-alike domains", trapcatches: "Trap catches" };
 	/* views that show what is there now, not a period */
-	const NOW = ["address", "codes", "bans", "allowlist", "devices", "profile", "mydomains", "blocklists", "cloudflare", "status", "access", "mdm", "response", "restore", "events", "mfa", "holds", "mailbox", "directory", "connected", "mailrules", "lookalikes", "outside", "vulnerabilities", "websitecheck", "graph", "logs", "trapcatches"];
+	const NOW = ["address", "codes", "bans", "allowlist", "devices", "profile", "mydomains", "blocklists", "cloudflare", "status", "access", "mdm", "response", "restore", "events", "mfa", "holds", "mailbox", "directory", "connected", "mailrules", "lookalikes", "outside", "vulnerabilities", "websitecheck", "graph", "risk", "logs", "trapcatches"];
 	let redraw = null;
 	/* set before a view is drawn again in place: what to hand the keyboard focus back to */
 	let refocus = "";
